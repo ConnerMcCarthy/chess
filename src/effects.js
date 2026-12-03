@@ -206,15 +206,23 @@ export class Effects {
       update: (dt) => { age += dt; return age < life && this.bannerToken === token; },
       draw: (ctx) => {
         const { x, y, size } = this.getBoard();
-        // Put the banner in the empty space below the board if the 9:16 layout has room, else over it.
-        const below = this.h - (y + size);
-        const cy = below > size * 0.18 ? y + size + below / 2 : y + size / 2;
+        // Where is there room? 9:16 layouts have space below the board, 16:9 layouts beside it.
+        const below = this.h - (y + size), right = this.w - (x + size), left = x;
+        let cx = x + size / 2, cy = y + size / 2, room = size;   // default: over the board
+        if (this.bannerOverBoard) { /* play site: the space around the board holds the UI */ }
+        else if (below > size * 0.18) { cy = y + size + below / 2; room = this.w; }
+        else if (Math.max(left, right) > size * 0.3) {
+          const onRight = right >= left;
+          room = onRight ? right : left;
+          cx = onRight ? x + size + right / 2 : left / 2;
+        }
         const inK = Math.min(1, age / 0.25), outK = Math.min(1, (life - age) / 0.5);
-        const scale = 0.7 + 0.3 * (1 - Math.pow(1 - inK, 3));
+        const img = bannerSprite(text, color, Math.round(size * 0.11));
+        const fit = Math.min(1, (room * 0.92) / (img.width - size * 0.11 * 2));  // sprite has padding
+        const scale = (0.7 + 0.3 * (1 - Math.pow(1 - inK, 3))) * fit;
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = Math.min(inK, outK);
-        const img = bannerSprite(text, color, Math.round(size * 0.11));
-        ctx.translate(x + size / 2, cy); ctx.scale(scale, scale);
+        ctx.translate(cx, cy); ctx.scale(scale, scale);
         ctx.drawImage(img, -img.width / 2, -img.height / 2);
       },
     });
@@ -317,6 +325,19 @@ export class Effects {
         }
         this.edgeGlow(win.glow, 2.5, 1);
         this.banner('CHECKMATE', win.main, 3.2);
+        break;
+      }
+      case 'hill': {
+        // King of the Hill win: golden rings from the hill, a rising burst, and a banner.
+        const win = PALETTE[ev.winner] || PALETTE.w;
+        const c = this.center(ev.square || 'e4');
+        const { size } = this.getBoard();
+        this.shake = 0.8;
+        for (let i = 0; i < 4; i++) this.ring(c.x, c.y, { color: i % 2 ? '#ffffff' : '#ffd36b', maxR: size * (0.45 + i * 0.25), life: 1.1, width: 12, delay: i * 0.15 });
+        this.burst(c.x, c.y, { count: 120, speed: 650, colors: ['#ffd36b', '#fff3c4', win.main], size: 5, gravity: -150, life: 1.6 });
+        for (const sq of ['d4', 'e4', 'd5', 'e5']) this.squareFlash(sq, 'rgba(255, 196, 80, ', 1.4);
+        this.edgeGlow('rgba(255, 196, 80, ', 2.5, 1);
+        this.banner('KING OF THE HILL', '#ffd36b', 3.2);
         break;
       }
       case 'stalemate':

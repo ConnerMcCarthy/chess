@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess · Play Lichess with effects</title>
+<link rel="stylesheet" href="/assets/__CSS__">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/#"><span class="mark">♞</span> Chess</a>
+  <nav><a href="/#">Play</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a></nav>
+  <div id="user-slot"></div>
+</header>
+<main id="app"><p class="loading">Loading…</p></main>
+<canvas id="fx" aria-hidden="true"></canvas>
+<footer class="credits">Games are played on <a href="https://lichess.org" rel="noopener">lichess.org</a> through its public API. Pieces: cburnett (GPLv2+), via Lichess.</footer>
+<script type="module" src="/assets/__JS__"></script>
+</body>
+</html>

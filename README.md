@@ -12,7 +12,15 @@ npm run build      # → dist/chess-fx.html (one self-contained file, works offl
 npm test
 ```
 
-Copy `dist/chess-fx.html` to the computer that runs OBS.
+## Hosted version (easiest)
+
+The overlay is live at **https://chess.connermccarthy.com/overlay/**. Use the setup page at **https://chess.connermccarthy.com/overlay/setup/** to build your OBS URLs. Enter your username and optional token. Then, for each layout (**Vertical 1080×1920** and **Horizontal 1920×1080**), drag the board in the preview to where it sits in OBS (or type X, Y and Size). Snap to edges and center is on by default. Copy each URL into that canvas's Browser source with **Local file unticked**. Both overlays can run at the same time: each saves its own board position, and banners go below the board in vertical and beside it in horizontal. You don't need the Interact window, so this also works with vertical-canvas plugins that leave Interact out.
+
+Put the token after `#` (the setup page does this for you). Browsers never send that part of a URL to the server, so it stays out of server logs.
+
+## Local file
+
+Copy `dist/chess-fx.html` to the computer that runs OBS and use it as a **Local file** Browser source.
 
 ## OBS setup
 
@@ -60,6 +68,36 @@ The setup panel's last line shows which feed is in use: `real-time` or `delayed 
 - The Lichess part uses only official API endpoints, one game stream at a time, and backs off on HTTP 429.
 - Chess.com support (not built yet) would need a userscript that reads the page, because Chess.com has no live-move API. Read their fair-play policy before adding it.
 
+## Play site (chess.connermccarthy.com)
+
+Play your Lichess games directly on the site, with the same effects drawn over the board, so there's no OBS calibration. Capture the browser window in OBS; at 9:16 the page stacks opponent, board, you, and controls.
+
+- **Log in with Lichess** (OAuth with PKCE, scope `board:play` only). The token is stored in your browser and revoked on log out.
+- **Quick pairing** (lobby seek): rapid and classical only (10+0, 10+5, 15+10, 30+0, 30+20). Lichess refuses faster lobby games through its API.
+- **Challenge a friend** or **play the Lichess AI**: blitz allowed (3+0 and up).
+- **In the game:** click or drag to move, legal-move dots, promotion picker, clocks, move list, abort/resign/draw, claim victory if the opponent leaves, rematch.
+- **Effects:** your own moves show effects instantly (before Lichess confirms), and opponent moves show as soon as they arrive.
+- **No engine** and no evaluation anywhere (fair play).
+- **King of the Hill:** pick it as the variant for pairing, a friend or the AI (rapid and classical only). The hill squares are marked, a king reaching the hill fires its own effect, and after the game you can **Copy PGN** and paste it into Hill Lab.
+- **Not yet:** premoves, chat, takebacks, open challenge links, sounds.
+
+Code: `src/play/` (`lichess.js` API client, `auth.js` login, `board.js` board, `game.js` game screen, `main.js` app shell). It reuses `src/effects.js` and `src/events.js` from the overlay.
+
+## Site and deploy
+
+This repo's `dist/` is the root of **chess.connermccarthy.com** (static nginx, config in `deploy/chess.connermccarthy.com.nginx`):
+
+| Path | Serves |
+|---|---|
+| `/` | play site: play Lichess games here with the effects built in (`src/play/`) |
+| `/overlay/` | the overlay (sent with `no-cache`, so OBS picks up new versions) |
+| `/overlay/setup/` | URL builder and preview (`src/site/setup.html`) |
+| `/hill/` | Hill Lab, from `/home/ubuntu/chess-webapp` (repo ConnerMcCarthy/chess) |
+
+To deploy: `npm run build` (it clears and rebuilds `dist/`, which nginx serves directly). The play site's JS/CSS file names are content-hashed and the pages are sent `no-cache`, so visitors always get the current version. After changing the nginx file: `sudo cp deploy/chess.connermccarthy.com.nginx /etc/nginx/sites-available/chess.connermccarthy.com && sudo nginx -t && sudo systemctl reload nginx`.
+
+The site sends cross-origin isolation headers (COOP/COEP) because Hill Lab's threaded Stockfish needs them. Anything new loaded from another site must allow CORS or send `Cross-Origin-Resource-Policy`.
+
 ## Files
 
 - `src/events.js`: turns each move into events (capture, check, mate, castle, promotion). Pure logic, tested.
@@ -67,4 +105,8 @@ The setup panel's last line shows which feed is in use: `real-time` or `delayed 
 - `src/overlay.js`: config, Lichess connection, calibration and keyboard shortcuts.
 - `src/boardstream.js`: converts the real-time Board API feed into the same format as the public feed. Tested.
 - `src/demo.js`: scripted demo games.
-- `build.mjs`: bundles everything into `dist/chess-fx.html`.
+- `src/play/`: the play site.
+- `src/site/setup.html`: overlay setup page.
+- `src/assets/pieces/cburnett/`: piece images (GPLv2+, Colin M. L. Burnett, via Lichess; license in `COPYING.txt`).
+- `build.mjs`: builds `dist/` (overlay bundled into one self-contained file).
+- `deploy/`: nginx config for chess.connermccarthy.com.

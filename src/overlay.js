@@ -5,8 +5,16 @@ import { DEMO_GAMES } from './demo.js';
 import { BoardStreamAdapter } from './boardstream.js';
 
 // ---------- config: URL params win, then saved settings, then defaults ----------
+// Settings can go in the query (?user=…) or after # (#token=…). The # part never reaches the server,
+// so it's the safe place for a token when the overlay is hosted. Values after # win.
 const params = new URLSearchParams(location.search);
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) params.set(k, v);
 const saved = JSON.parse(localStorage.getItem('chessfx') || '{}');
+// The board position is saved per canvas size, so a 1080×1920 and a 1920×1080 overlay in the same
+// OBS (which share one browser storage) don't overwrite each other. Username/token are shared.
+const BOARD_KEY = `chessfx-board:${innerWidth}x${innerHeight}`;
+const fits = (b) => b && b.x >= -1 && b.y >= -1 && b.x + b.size <= innerWidth + 1 && b.y + b.size <= innerHeight + 1;
+const savedBoard = JSON.parse(localStorage.getItem(BOARD_KEY) || 'null') || (fits(saved.board) ? saved.board : null);
 
 function defaultBoard() {
   // 9:16 default: board spans the full width, centred vertically.
@@ -22,11 +30,14 @@ const cfg = {
   user: (params.get('user') || saved.user || '').trim(),
   // Personal Lichess API token (scope board:play). Unlocks the real-time feed for your own games.
   token: (params.get('token') || saved.token || '').trim(),
-  board: parseBoard(params.get('board')) || saved.board || defaultBoard(),
+  board: parseBoard(params.get('board')) || savedBoard || defaultBoard(),
   flip: params.get('flip') === '1',      // force black-at-bottom view
   game: params.get('game') || '',        // watch one specific game id (handy for testing)
 };
-function save() { localStorage.setItem('chessfx', JSON.stringify({ user: cfg.user, token: cfg.token, board: cfg.board })); }
+function save() {
+  localStorage.setItem('chessfx', JSON.stringify({ user: cfg.user, token: cfg.token }));
+  localStorage.setItem(BOARD_KEY, JSON.stringify(cfg.board));
+}
 
 // ---------- state ----------
 let orientation = cfg.flip ? 'black' : 'white';
