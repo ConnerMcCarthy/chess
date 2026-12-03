@@ -11,7 +11,7 @@ export class Lichess {
   constructor(token) { this.token = token; }
 
   fetch(path, { method = 'GET', form, signal } = {}) {
-    const headers = { Authorization: `Bearer ${this.token}` };
+    const headers = this.token ? { Authorization: `Bearer ${this.token}` } : {};
     let body;
     if (form) {
       headers['Content-Type'] = 'application/x-www-form-urlencoded';

@@ -2,6 +2,9 @@ import { Effects } from '../effects.js';
 import { Lichess } from './lichess.js';
 import { getToken, login, logout, handleRedirect } from './auth.js';
 import { GameView } from './game.js';
+import { WatchView, TV_NAMES } from './watch.js';
+import { HOST } from './lichess.js';
+import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
 
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
@@ -10,13 +13,36 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // Same effects engine as the OBS overlay, drawn over the whole page.
 const fx = new Effects($('#fx'), () => ({ x: -9999, y: -9999, size: 1 }), () => game?.orientation || 'white');
 fx.bannerOverBoard = true;
+withMoveSounds(fx);   // piece move sounds (effects themselves stay silent for now)
+
+// Sound menu in the header: pick a set, volume, preview.
+const soundBtn = $('#sound-toggle'), soundPanel = $('#sound-panel');
+const soundSet = $('#sound-set'), soundVol = $('#sound-vol');
+soundSet.innerHTML = SOUND_SETS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+const showSound = () => {
+  soundBtn.textContent = sound.set === 'off' ? '🔇 Sound' : '🔊 Sound';
+  soundSet.value = sound.set;
+  soundVol.value = Math.round(sound.volume * 100);
+  soundVol.disabled = sound.set === 'off';
+};
+showSound();
+const openSound = (open) => { soundPanel.hidden = !open; soundBtn.setAttribute('aria-expanded', String(open)); };
+soundBtn.addEventListener('click', () => openSound(soundPanel.hidden));
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.sound-menu')) openSound(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openSound(false); });
+soundSet.addEventListener('change', () => { sound.set = soundSet.value; saveSound(); showSound(); preview('move'); });
+soundVol.addEventListener('input', () => { sound.volume = soundVol.value / 100; saveSound(); });
+soundVol.addEventListener('change', () => preview('move'));
+soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-preview]'); if (b) preview(b.dataset.preview); });
 
 let api = null;
 let me = null;
 let game = null;
+let watch = null;
 let seekAbort = null;
 const challenges = new Map();   // id -> challenge (incoming and outgoing)
 let notice = '';
+let noticeHtml = false;   // notice contains our own trusted links
 
 // Time controls. Lobby seeks through the API must be rapid or slower (Lichess rule);
 // challenges to a friend or the AI can also be blitz.
@@ -37,34 +63,46 @@ async function start() {
     notice = e.message;
   }
   const token = getToken();
-  if (!token) return renderLoggedOut();
-  api = new Lichess(token);
-  try {
-    me = await api.account();
-  } catch (e) {
-    if (e.status === 401) { await logout(); notice = 'Your Lichess login expired. Please log in again.'; return renderLoggedOut(); }
-    notice = `Couldn't reach Lichess: ${e.message}`;
-    return renderLoggedOut();
+  if (token) {
+    try {
+      api = new Lichess(token);
+      me = await api.account();
+    } catch (e) {
+      api = null; me = null;
+      if (e.status === 401) { await logout(); notice = 'Your Lichess login expired. Please log in again.'; }
+      else notice = `Couldn't reach Lichess: ${e.message}`;
+    }
   }
   renderHeader();
-  watchEvents();
+  if (api) watchEvents();
   addEventListener('hashchange', route);
   route();
 }
 
 function route() {
-  const m = location.hash.match(/^#\/game\/(\w+)/);
-  if (m) {
-    if (game?.id === m[1] && game.abort) return;
+  const h = location.hash;
+  const play = h.match(/^#\/game\/(\w+)/);
+  const tv = h.match(/^#\/watch\/tv\/(\w+)/);
+  const one = h.match(/^#\/watch\/game\/(\w+)(?:\/([\w-]+))?/);
+  if ((tv || one) && !play) {
+    game?.close(); game = null; stopSeek();
+    if (!watch) watch = new WatchView(app, { onExit: goHome });
+    watch.open(tv ? { tv: tv[1] } : { game: one[1], user: one[2] }, fx);
+    return;
+  }
+  watch?.close(); watch = null;
+  if (play && api) {
+    if (game?.id === play[1] && game.abort) return;
     stopSeek();
     if (!game) game = new GameView(app, { api, me, fx, onExit: goHome, onRematch: rematch });
-    game.open(m[1]);
+    game.open(play[1]);
   } else {
     game?.close();
     game = null;
-    renderHome();
+    if (api) renderHome(); else renderLoggedOut();
   }
 }
+const inView = () => game || watch;
 const goHome = () => { location.hash = ''; };
 
 // ---------- event stream: games starting, challenges ----------
@@ -76,17 +114,25 @@ async function watchEvents() {
           stopSeek();
           const id = ev.game?.gameId || ev.game?.id;
           for (const [cid, c] of challenges) if (c.id === id || c.outgoing) challenges.delete(cid);
-          if (id && game?.id !== id) location.hash = `#/game/${id}`;
+          if (!id || game?.id === id) return;
+          if (ev.game?.compat?.board === false) {
+            // e.g. a lobby blitz game started on lichess.org: the API won't let us play it here.
+            notice = `You started a ${ev.game.speed || ''} game on lichess.org. Lichess only lets this site play rapid or slower (or challenges), so you can watch it here, 3 moves behind: <a href="#/watch/game/${id}/${me.id}">Watch</a> · <a href="https://lichess.org/${id}" target="_blank" rel="noopener">Open on Lichess</a>`;
+            noticeHtml = true;
+            if (!inView()) renderHome();
+          } else {
+            location.hash = `#/game/${id}`;
+          }
         } else if (ev.type === 'challenge') {
           const c = ev.challenge;
           c.outgoing = c.challenger?.id === me.id;
           challenges.set(c.id, c);
-          if (!game) renderHome();
+          if (!inView()) renderHome();
         } else if (ev.type === 'challengeCanceled' || ev.type === 'challengeDeclined') {
           const c = challenges.get(ev.challenge?.id);
           challenges.delete(ev.challenge?.id);
-          if (ev.type === 'challengeDeclined' && c?.outgoing) notice = `${c.destUser?.name || 'Your opponent'} declined the challenge.`;
-          if (!game) renderHome();
+          if (ev.type === 'challengeDeclined' && c?.outgoing) { notice = `${c.destUser?.name || 'Your opponent'} declined the challenge.`; noticeHtml = false; }
+          if (!inView()) renderHome();
         }
       });
     } catch (e) {
@@ -108,7 +154,7 @@ async function seek(time, increment, rated, variant) {
   } catch (e) {
     if (e.name !== 'AbortError') notice = `Seek failed: ${e.message}`;
   }
-  if (seekAbort === ctl) { seekAbort = null; if (!game) renderHome(); }
+  if (seekAbort === ctl) { seekAbort = null; if (!inView()) renderHome(); }
 }
 function stopSeek() { seekAbort?.abort(); seekAbort = null; }
 
@@ -131,6 +177,8 @@ app.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   const data = Object.fromEntries(new FormData(f));
+  if (f.id === 'watch-search') return findPlayerGame(data.who.trim());
+  noticeHtml = false;
   const [min, inc] = (data.tc || '5+3').split('+').map(Number);
   const variant = data.variant === 'kingOfTheHill' ? 'kingOfTheHill' : undefined;
   if (variant && !isRapidPlus(min, inc)) { notice = 'King of the Hill is rapid or classical only here.'; return renderHome(); }
@@ -160,7 +208,8 @@ app.addEventListener('change', (e) => {
 
 app.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-home]');
-  if (!b || game) return;
+  if (!b || inView()) return;
+  if (b.dataset.home === 'refresh-live') { renderHome(); return; }
   const act = b.dataset.home;
   try {
     if (act === 'seek') seek(Number(b.dataset.t), Number(b.dataset.i), $('#seek-rated')?.checked, $('#seek-variant')?.value);
@@ -195,8 +244,10 @@ function renderLoggedOut() {
     <section class="cards">
       <a class="card" href="/overlay/setup/"><span class="tag">Streaming</span><h2>Chess FX overlay</h2><p>Playing on lichess.org instead? Add the same effects on top of your board in OBS.</p></a>
       <a class="card" href="/hill/"><span class="tag">Analysis</span><h2>Hill Lab</h2><p>King of the Hill analysis with Fairy-Stockfish in your browser.</p></a>
-    </section>`;
+    </section>
+    <div class="home logged-out-watch">${watchPanel()}</div>`;
   $('#login').addEventListener('click', login);
+  loadTv();
 }
 
 const tcOptions = (list, def) => list.map(([m, i]) => `<option value="${m}+${i}" ${`${m}+${i}` === def ? 'selected' : ''}>${m}+${i}</option>`).join('');
@@ -209,8 +260,8 @@ async function renderHome() {
 
   app.innerHTML = `
     <div class="home">
-      ${notice ? `<div class="notice">${esc(notice)}</div>` : ''}
-      <section class="panel" id="playing-panel" hidden><h2>Your games in progress</h2><div id="playing"></div></section>
+      ${notice ? `<div class="notice">${noticeHtml ? notice : esc(notice)}</div>` : ''}
+      <section class="panel" id="playing-panel"><h2>Your live games <button class="ghost small" data-home="refresh-live">Refresh</button></h2><div id="playing"><p class="fine">Loading…</p></div></section>
 
       ${incoming.length ? `<section class="panel highlight"><h2>Challenges for you</h2>${incoming.map((c) => `
         <div class="row"><span><b>${esc(c.challenger?.name)}</b> ${c.challenger?.rating ? `(${c.challenger.rating})` : ''} · ${esc(tc(c))} · ${c.rated ? 'rated' : 'casual'}</span>
@@ -251,20 +302,83 @@ async function renderHome() {
           <button class="primary">Play</button>
         </form>
       </section>
+      ${watchPanel()}
     </div>`;
+  loadTv();
 
-  // Games already in progress (e.g. after a page reload).
+  // Your live games: play here when Lichess allows it through the API, otherwise watch.
   try {
     const { nowPlaying = [] } = await api.playing();
-    if (game) return;
-    const panel = $('#playing-panel');
-    if (panel && nowPlaying.length) {
-      panel.hidden = false;
-      $('#playing').innerHTML = nowPlaying.map((g) => `
-        <div class="row"><span>vs <b>${esc(g.opponent?.username || (g.opponent?.ai ? `AI level ${g.opponent.ai}` : '?'))}</b> · ${esc(g.speed)}${g.variant?.key && g.variant.key !== 'standard' ? ` · ${esc(g.variant.name)}` : ''} · ${g.isMyTurn ? 'your move' : 'their move'}</span>
-        <a class="button primary" href="#/game/${esc(g.gameId)}">Open</a></div>`).join('');
-    }
-  } catch { /* not important */ }
+    if (inView()) return;
+    const el = $('#playing');
+    if (!el) return;
+    el.innerHTML = nowPlaying.length ? nowPlaying.map((g) => {
+      const playable = canPlayHere(g);
+      const opp = g.opponent?.ai ? `Lichess AI level ${g.opponent.ai}` : g.opponent?.username || '?';
+      const variant = g.variant?.key && g.variant.key !== 'standard' ? ` · ${esc(g.variant.name)}` : '';
+      const btns = playable
+        ? `<a class="button primary" href="#/game/${esc(g.gameId)}">Play</a>`
+        : `<a class="button" href="#/watch/game/${esc(g.gameId)}/${esc(me.id)}">Watch</a><a class="button ghost" href="https://lichess.org/${esc(g.fullId || g.gameId)}" target="_blank" rel="noopener">Play on Lichess</a>`;
+      return `<div class="row"><span>vs <b>${esc(opp)}</b> · ${esc(g.speed)}${variant} · ${g.isMyTurn ? '<b class="your-turn">your move</b>' : 'their move'}${playable ? '' : '<br><small class="fine">Lobby blitz/bullet can\'t be played through the API, so this one is watch-only here (3 moves behind).</small>'}</span><span class="btns">${btns}</span></div>`;
+    }).join('') : '<p class="fine">No games in progress. Start one below, or start one on lichess.org and it shows up here.</p>';
+  } catch {
+    const el = $('#playing');
+    if (el) el.innerHTML = '<p class="fine">Couldn\'t load your games.</p>';
+  }
+}
+
+// Lichess's rule (lila isBoardCompatible): rapid or slower, or blitz vs the AI / from a challenge / via the API.
+function canPlayHere(g) {
+  if (['rapid', 'classical', 'correspondence'].includes(g.speed)) return true;
+  return g.speed === 'blitz' && (!!g.opponent?.ai || ['friend', 'ai', 'api'].includes(g.source));
+}
+
+// ---------- watching ----------
+function watchPanel() {
+  return `
+    <section class="panel" id="watch-panel">
+      <h2>Watch live games</h2>
+      <form id="watch-search" class="form">
+        <input name="who" placeholder="Find a Lichess player's live game" required autocomplete="off" spellcheck="false">
+        <button>Find game</button>
+      </form>
+      <div id="watch-result"></div>
+      <div id="tv-list" class="tv-grid"><p class="fine">Loading live games…</p></div>
+      <p class="fine">Live games are Lichess TV, shown as they happen. A searched player's game is 3 moves behind, because Lichess delays other people's games for anti-cheating.</p>
+    </section>`;
+}
+
+async function loadTv() {
+  const el = $('#tv-list');
+  if (!el) return;
+  try {
+    const res = await fetch(`${HOST}/api/tv/channels`);
+    const ch = await res.json();
+    if (!$('#tv-list')) return;
+    el.innerHTML = Object.keys(TV_NAMES).filter((k) => ch[k]).map((k) => {
+      const c = ch[k];
+      return `<a class="tv-card" href="#/watch/tv/${k}"><b>${esc(TV_NAMES[k])}</b><span>${c.user?.title ? `<em>${esc(c.user.title)}</em> ` : ''}${esc(c.user?.name)} <small>${c.rating || ''}</small></span></a>`;
+    }).join('');
+  } catch {
+    el.innerHTML = '<p class="fine">Couldn\'t load Lichess TV.</p>';
+  }
+}
+
+async function findPlayerGame(who) {
+  const out = $('#watch-result');
+  if (!who || !out) return;
+  out.innerHTML = '<p class="fine">Searching…</p>';
+  try {
+    const res = await fetch(`${HOST}/api/users/status?ids=${encodeURIComponent(who)}&withGameIds=true`);
+    const [u] = await res.json();
+    if (!u) { out.innerHTML = `<p class="error">No Lichess player called ${esc(who)}.</p>`; return; }
+    const name = `${u.title ? `<em>${esc(u.title)}</em> ` : ''}<b>${esc(u.name)}</b>`;
+    out.innerHTML = u.playingId
+      ? `<div class="row"><span>${name} is playing now</span><span class="btns"><a class="button primary" href="#/watch/game/${esc(u.playingId)}/${esc(u.id)}">Watch</a></span></div>`
+      : `<p class="fine">${name} isn't playing right now${u.online ? ' (online)' : ''}.</p>`;
+  } catch {
+    out.innerHTML = '<p class="error">Couldn\'t reach Lichess.</p>';
+  }
 }
 
 start();

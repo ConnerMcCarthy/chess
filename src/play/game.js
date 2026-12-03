@@ -230,9 +230,11 @@ export class GameView {
   template() {
     return `
       <div class="game">
-        <div class="player top"></div>
-        <div class="board-wrap"><div class="board-host"></div></div>
-        <div class="player bottom"></div>
+        <div class="board-col">
+          <div class="player top"></div>
+          <div class="board-wrap"><div class="board-host"></div></div>
+          <div class="player bottom"></div>
+        </div>
         <aside class="side">
           <div class="status-line"></div>
           <div class="actions"></div>

@@ -75,13 +75,19 @@ Play your Lichess games directly on the site, with the same effects drawn over t
 - **Log in with Lichess** (OAuth with PKCE, scope `board:play` only). The token is stored in your browser and revoked on log out.
 - **Quick pairing** (lobby seek): rapid and classical only (10+0, 10+5, 15+10, 30+0, 30+20). Lichess refuses faster lobby games through its API.
 - **Challenge a friend** or **play the Lichess AI**: blitz allowed (3+0 and up).
-- **In the game:** click or drag to move, legal-move dots, promotion picker, clocks, move list, abort/resign/draw, claim victory if the opponent leaves, rematch.
+- **In the game:** click or drag to move, legal-move dots, castling by moving the king two squares or onto its rook, promotion picker, clocks, move list, abort/resign/draw, claim victory if the opponent leaves, rematch.
+- **Drawing:** right-click and drag for an arrow, right-click a square for a circle. Hold **Shift** for red, **Alt** for blue, **Shift+Alt** for yellow (green otherwise). Drawing the same shape again removes it. A left click or any move clears them. They're only on your screen (and stream), not sent to your opponent.
+- **Your live games:** the home page lists every game you have in progress, including ones started on lichess.org. Rapid, classical and correspondence games (and blitz challenges or vs the AI) get **Play**. Lobby blitz/bullet can't be played through the API, so those get **Watch** (3 moves behind) and **Play on Lichess**. If you start one of those on lichess.org while the site is open, a notice offers the same links instead of opening a game you can't move in.
+- **Watch live games** (no login needed): pick a Lichess TV channel (top rated, bullet, blitz, rapid, classical, King of the Hill, ...) to watch in real time with effects, or search a player's name to watch their current game. A searched game is 3 moves behind, because Lichess delays other people's games for fair play. Watching gives Flip board and Open on Lichess.
+- **Sidebar spacing:** on wide screens the move list and buttons sit up to 200px to the right of the board; the board itself stays where it was.
+- **Stream capture:** names, ratings and clocks sit directly above and below the board at board width, so board + both bars is one rectangle to crop in OBS.
 - **Effects:** your own moves show effects instantly (before Lichess confirms), and opponent moves show as soon as they arrive.
 - **No engine** and no evaluation anywhere (fair play).
 - **King of the Hill:** pick it as the variant for pairing, a friend or the AI (rapid and classical only). The hill squares are marked, a king reaching the hill fires its own effect, and after the game you can **Copy PGN** and paste it into Hill Lab.
-- **Not yet:** premoves, chat, takebacks, open challenge links, sounds.
+- **Sounds:** click **Sound** in the header to pick a move sound set, set the volume, and preview Move / Capture / Castle. Sets: **Soft wood** (default), **Felt**, **Wood block** and **Stone** are generated in the browser (no files); **Lichess piano / NES / SFX / futuristic** are Lichess's free sets (Enigmahack, AGPLv3+, see `src/assets/sounds/COPYING.md`). Lichess's own standard wood sound isn't freely licensed, so it isn't included. Your choice is remembered. Browsers only allow audio after you click or press a key on the page. Effects have no sounds yet.
+- **Not yet:** premoves, chat, takebacks, open challenge links, effect sounds.
 
-Code: `src/play/` (`lichess.js` API client, `auth.js` login, `board.js` board, `game.js` game screen, `main.js` app shell). It reuses `src/effects.js` and `src/events.js` from the overlay.
+Code: `src/play/` (`lichess.js` API client, `auth.js` login, `board.js` board, `game.js` game screen, `watch.js` watching TV or another player's game, `sound.js` move sounds, `main.js` app shell). It reuses `src/effects.js` and `src/events.js` from the overlay.
 
 ## Site and deploy
 

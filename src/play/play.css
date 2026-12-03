@@ -23,6 +23,13 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 nav { display: flex; gap: 14px; flex: 1; }
 nav a { color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); }
+.sound-menu { margin-left: auto; position: relative; }
+.sound-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 250px; display: grid; gap: 10px;
+  padding: 14px; border-radius: 12px; background: #141b29; border: 1px solid var(--line); box-shadow: 0 12px 30px #0008; }
+.sound-panel label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.sound-panel select, .sound-panel input[type=range] { width: 100%; }
+.sound-panel .btns { justify-content: flex-start; }
+.sound-panel .fine { margin: 0; font-size: 11px; }
 #user-slot { display: flex; gap: 10px; align-items: center; }
 .me { color: var(--muted); }
 .me b { color: #ffb86b; }
@@ -67,26 +74,44 @@ a.card:hover { border-color: var(--accent); }
 .searching { color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
 
-/* ---------- game: portrait first (good for 9:16 streams) ---------- */
-.game { display: grid; gap: 10px; justify-content: center; grid-template-columns: min(100%, calc(100vh - 230px));
-  grid-template-areas: "top" "board" "bottom" "side"; }
-.player.top { grid-area: top; }
-.player.bottom { grid-area: bottom; }
-.board-wrap { grid-area: board; }
-.side { grid-area: side; display: grid; gap: 10px; }
+/* ---------- live games / watching ---------- */
+.panel h2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.your-turn { color: var(--accent); }
+.tv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 14px; }
+.tv-card { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: #1b2333; border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.tv-card:hover { border-color: var(--accent); }
+.tv-card span { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-card em { color: #ffb86b; font-style: normal; font-weight: 700; }
+.logged-out-watch { margin-top: 24px; }
+#watch-result { margin-top: 8px; }
+
+/* ---------- game ----------
+   Players + clocks always sit directly above and below the board, exactly board-wide, so
+   "board + both bars" is one clean rectangle for an OBS window capture. Text scales with the
+   board (cqw = 1% of the board column's width). */
+.game { display: grid; gap: 14px; justify-content: center; align-items: start;
+  /* portrait / narrow: board column, then the controls under it */
+  --board: min(100%, calc((100vh - 100px) / 1.27));
+  grid-template-columns: var(--board); }
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .game { grid-template-columns: min(calc(100vw - 400px), calc(100vh - 120px)) 320px; grid-template-rows: auto 1fr auto;
-    grid-template-areas: "board top" "board side" "board bottom"; align-items: start; }
-  .side { align-self: stretch; grid-template-rows: auto auto 1fr; }
+  .game { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
+  .side { align-self: stretch; grid-template-rows: auto auto 1fr;
+    /* Push only the sidebar right (200px gap in total) without moving the board.
+       Narrow windows get less shift so the sidebar never leaves the screen. */
+    position: relative; left: clamp(0px, calc((100vw - var(--board) - 334px) / 2 - 16px), 186px); }
 }
-.player { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 6px 6px 12px; }
-.who { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.who .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.who .rating { color: var(--muted); }
-.who .title { color: #ffb86b; font-weight: 700; }
-.dot { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 1px solid #555; }
+.board-col { container-type: inline-size; display: flex; flex-direction: column; gap: 0.8cqw; }
+.side { display: grid; gap: 10px; align-content: start; }
+.player { display: flex; justify-content: space-between; align-items: center; gap: 2cqw; background: var(--panel); border: 1px solid var(--line); border-radius: 1.4cqw; padding: 1cqw 1cqw 1cqw 2.2cqw; min-height: 9cqw; }
+.who { display: flex; align-items: baseline; gap: 1.6cqw; min-width: 0; font-size: max(14px, 4.2cqw); }
+.who .name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .rating { color: #b6c2d2; font-weight: 600; }
+.who .title { color: #ffb86b; font-weight: 800; }
+.dot { width: 0.6em; height: 0.6em; border-radius: 50%; flex: none; border: 1px solid #555; align-self: center; }
 .dot.white { background: #fff; } .dot.black { background: #000; }
-.clock { font: 600 26px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 8px 12px; border-radius: 8px; background: #0d121b; color: #b9c4d2; min-width: 110px; text-align: right; }
+.clock { font: 700 max(20px, 6.4cqw)/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 0.18em 0.4em; border-radius: 1cqw; background: #0d121b; color: #b9c4d2; min-width: 4.6em; text-align: right; font-variant-numeric: tabular-nums; }
 .clock.running { background: #e8eef6; color: #0b0e14; }
 .clock.low.running { background: var(--danger); color: #fff; }
 .status-line .status { font-weight: 600; font-size: 18px; }
@@ -103,7 +128,8 @@ a.card:hover { border-color: var(--accent); }
 /* ---------- board ---------- */
 .board { position: relative; width: 100%; aspect-ratio: 1; border-radius: 4px; overflow: visible; user-select: none; touch-action: none; cursor: pointer;
   background: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 25% 25%; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-.hl-layer, .piece-layer, .coords { position: absolute; inset: 0; pointer-events: none; }
+.hl-layer, .piece-layer, .coords, .shape-layer { position: absolute; inset: 0; pointer-events: none; }
+.shape-layer { width: 100%; height: 100%; z-index: 6; overflow: visible; }
 .hl { position: absolute; width: 12.5%; height: 12.5%; }
 .hl.hill { background: rgba(255, 196, 80, .16); box-shadow: inset 0 0 0 3px rgba(255, 196, 80, .65); }
 .hl.last { background: rgba(155, 199, 0, .41); }
@@ -129,3 +155,4 @@ a.card:hover { border-color: var(--accent); }
 
 /* Effects canvas: same engine as the overlay, over the whole page. */
 #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+#watch-search input { flex: 1 1 260px; min-width: 0; }
