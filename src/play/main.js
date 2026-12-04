@@ -1,0 +1,512 @@
+import { Effects } from '../effects.js';
+import { Lichess } from './lichess.js';
+import { getToken, login, logout, handleRedirect } from './auth.js';
+import { GameView } from './game.js';
+import { WatchView, TV_NAMES } from './watch.js';
+import { AnalysisView } from './analysis.js';
+import { HOST } from './lichess.js';
+import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
+import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
+
+const $ = (sel) => document.querySelector(sel);
+const app = $('#app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Same effects engine as the OBS overlay, drawn over the whole page.
+// Effects follow whichever board is on screen (game, watched game or analysis), including when it's flipped.
+const fx = new Effects($('#fx'), () => ({ x: -9999, y: -9999, size: 1 }), () => (game || watch || analysis)?.orientation || 'white');
+fx.bannerOverBoard = true;
+withMoveSounds(fx);   // piece move sounds (effects themselves stay silent for now)
+
+// Sound menu in the header: pick a set, volume, preview.
+const soundBtn = $('#sound-toggle'), soundPanel = $('#sound-panel');
+const soundSet = $('#sound-set'), soundVol = $('#sound-vol');
+soundSet.innerHTML = SOUND_SETS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+const showSound = () => {
+  soundBtn.textContent = sound.set === 'off' ? '🔇 Sound' : '🔊 Sound';
+  soundSet.value = sound.set;
+  soundVol.value = Math.round(sound.volume * 100);
+  soundVol.disabled = sound.set === 'off';
+};
+showSound();
+const openSound = (open) => { soundPanel.hidden = !open; soundBtn.setAttribute('aria-expanded', String(open)); };
+soundBtn.addEventListener('click', () => openSound(soundPanel.hidden));
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.sound-menu:not(.stream-menu)')) openSound(false);
+  if (!e.target.closest('.stream-menu')) openStream(false);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openSound(false); openStream(false); } });
+soundSet.addEventListener('change', () => { sound.set = soundSet.value; saveSound(); showSound(); preview('move'); });
+soundVol.addEventListener('input', () => { sound.volume = soundVol.value / 100; saveSound(); });
+soundVol.addEventListener('change', () => preview('move'));
+soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-preview]'); if (b) preview(b.dataset.preview); });
+
+// ---------- status overlay ("what I'm doing") ----------
+const streamBtn = $('#stream-toggle'), streamPanel = $('#stream-panel');
+const streamOpts = JSON.parse(localStorage.getItem('chess-status-opts') || '{}');
+function streamUrl() {
+  const extra = [streamOpts.align && streamOpts.align !== 'center' ? `align=${streamOpts.align}` : '', streamOpts.vs ? 'vs=1' : ''].filter(Boolean);
+  return overlayUrl() + (extra.length ? '&' + extra.join('&') : '');
+}
+function renderStream() {
+  const on = !!statusKey();
+  streamBtn.textContent = on ? '📡 Stream · on' : '📡 Stream';
+  streamPanel.innerHTML = on ? `
+    <b>Status overlay</b>
+    <p class="fine">Shows what you're doing here ("Playing King of the Hill 10+30", "Watching Blitz", ...). Add this link in OBS as a <b>Browser source</b>, about 1000 × 120.</p>
+    <input id="stream-url" readonly value="${esc(streamUrl())}">
+    <div class="row2">
+      <button class="primary small" data-stream="copy">Copy link</button>
+      <label>Align <select data-stream="align">${['left', 'center', 'right'].map((a) => `<option ${a === (streamOpts.align || 'center') ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      <label><input type="checkbox" data-stream="vs" ${streamOpts.vs ? 'checked' : ''}> Opponent</label>
+    </div>
+    <p class="fine">The link is private: anyone with it can see your status. It hides itself when you're not playing or watching, or when this site is closed.</p>
+    <div class="row2"><button class="ghost small" data-stream="new">New link</button><button class="ghost small" data-stream="off">Turn off</button></div>`
+  : `
+    <b>Status overlay</b>
+    <p class="fine">Show what you're doing on this site in OBS: "Playing Chess 30+5", "Watching King of the Hill", "Looking for a game"...</p>
+    <button class="primary small" data-stream="on">Turn on</button>`;
+}
+const openStream = (open) => { if (open) renderStream(); streamPanel.hidden = !open; streamBtn.setAttribute('aria-expanded', String(open)); };
+streamBtn.addEventListener('click', () => openStream(streamPanel.hidden));
+renderStream();
+streamPanel.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-stream]');
+  if (!b) return;
+  const act = b.dataset.stream;
+  if (act === 'on') { enableStatus(); tickStatus(); }
+  if (act === 'off') disableStatus();
+  if (act === 'new') { if (!confirm('Make a new link? The old one stops working, so you\'ll need to paste the new one into OBS.')) return; disableStatus(); enableStatus(); tickStatus(); }
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(streamUrl()); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy link'), 1500); }
+    catch { $('#stream-url').select(); }
+    return;
+  }
+  renderStream();
+});
+streamPanel.addEventListener('change', (e) => {
+  const k = e.target.dataset.stream;
+  if (k === 'align') streamOpts.align = e.target.value;
+  else if (k === 'vs') streamOpts.vs = e.target.checked;
+  else return;
+  localStorage.setItem('chess-status-opts', JSON.stringify(streamOpts));
+  $('#stream-url').value = streamUrl();
+});
+
+// What are we doing right now?
+function currentStatus() {
+  if (game?.full) {
+    const f = game.full;
+    const oppSide = game.myColor === 'white' ? f.black : f.white;
+    const opponent = oppSide?.aiLevel ? `Lichess AI level ${oppSide.aiLevel}` : oppSide?.name || null;
+    return {
+      state: 'playing',
+      variant: variantText(f.variant?.key),
+      tc: f.clock ? tcText(f.clock.initial / 1000, f.clock.increment / 1000) : f.speed === 'correspondence' ? 'correspondence' : '',
+      opponent, rated: !!f.rated,
+    };
+  }
+  if (watch) {
+    const src = watch.source || {};
+    if (src.tv) return { state: 'watching', what: TV_NAMES[src.tv] || src.tv, tv: true };
+    const name = Object.values(watch.players || {}).find((p) => p.name?.toLowerCase() === src.user?.toLowerCase())?.name || src.user || null;
+    return { state: 'watching', what: name, variant: variantText(watch.variant), tc: watch.tc ? tcText(watch.tc.limit, watch.tc.increment) : '' };
+  }
+  if (seekInfo) return { state: 'seeking', variant: variantText(seekInfo.variant), tc: tcText(seekInfo.time * 60, seekInfo.increment) };
+  return { state: 'idle' };
+}
+function tickStatus() { if (statusKey()) reportStatus(currentStatus()); }
+setInterval(tickStatus, 1000);
+addEventListener('hashchange', () => setTimeout(tickStatus, 50));
+
+let api = null;
+let me = null;
+let game = null;
+let watch = null;
+let analysis = null;
+let seekAbort = null;
+let seekInfo = null;   // { time (min), increment, rated, variant } while looking for a game
+let seekError = '';
+const challenges = new Map();   // id -> challenge (incoming and outgoing)
+let notice = '';
+let noticeHtml = false;   // notice contains our own trusted links
+
+// Time controls. Lobby seeks through the API must be rapid or slower (Lichess rule);
+// challenges to a friend or the AI can also be blitz.
+const SEEKS = [[10, 0], [10, 5], [15, 10], [30, 0], [30, 20]];
+const CHALLENGE_TCS = [[3, 0], [3, 2], [5, 0], [5, 3], [10, 0], [10, 5], [15, 10], [30, 0]];
+// Lichess's speed rule: estimated game time = initial + 40 × increment. Rapid starts at 8 minutes.
+const isRapidPlus = (min, inc) => min * 60 + 40 * inc >= 480;
+// King of the Hill is offered only at rapid/classical.
+const RAPID_TCS = [[10, 0], [10, 5], [15, 10], [30, 0], [30, 20]];
+const VARIANTS = [['standard', 'Standard'], ['chess960', 'Chess960'], ['kingOfTheHill', 'King of the Hill']];
+const apiVariant = (key) => (['kingOfTheHill', 'chess960'].includes(key) ? key : undefined);
+const tcsFor = (variant) => (variant === 'kingOfTheHill' ? RAPID_TCS : CHALLENGE_TCS);
+
+// ---------- startup ----------
+async function start() {
+  try {
+    await handleRedirect();
+  } catch (e) {
+    notice = e.message;
+  }
+  const token = getToken();
+  if (token) {
+    try {
+      api = new Lichess(token);
+      me = await api.account();
+    } catch (e) {
+      api = null; me = null;
+      if (e.status === 401) { await logout(); notice = 'Your Lichess login expired. Please log in again.'; }
+      else notice = `Couldn't reach Lichess: ${e.message}`;
+    }
+  }
+  renderHeader();
+  if (api) watchEvents();
+  addEventListener('hashchange', route);
+  route();
+}
+
+function route() {
+  const h = location.hash;
+  const play = h.match(/^#\/game\/(\w+)/);
+  const tv = h.match(/^#\/watch\/tv\/(\w+)/);
+  const one = h.match(/^#\/watch\/game\/(\w+)(?:\/([\w-]+))?/);
+  if (/^#\/analysis\b/.test(h)) {
+    game?.close(); game = null; watch?.close(); watch = null; stopSeek();
+    if (!analysis) { analysis = new AnalysisView(app, { fx, api }); analysis.open(); }
+    return;
+  }
+  analysis?.close(); analysis = null;
+  if ((tv || one) && !play) {
+    game?.close(); game = null;   // a running search carries on: watch TV while you wait for an opponent
+    if (!watch) watch = new WatchView(app, { onExit: goHome, seekHtml: watchSeekHtml });
+    watch.open(tv ? { tv: tv[1] } : { game: one[1], user: one[2] }, fx);
+    return;
+  }
+  watch?.close(); watch = null;
+  if (play && api) {
+    if (game?.id === play[1] && game.abort) return;
+    stopSeek();
+    if (!game) game = new GameView(app, { api, me, fx, onExit: goHome, onRematch: rematch });
+    game.open(play[1]);
+  } else {
+    game?.close();
+    game = null;
+    if (api) renderHome(); else renderLoggedOut();
+  }
+}
+const inView = () => game || watch || analysis;
+const goHome = () => { location.hash = ''; };
+
+// ---------- event stream: games starting, challenges ----------
+async function watchEvents() {
+  for (;;) {
+    try {
+      await api.stream('/api/stream/event', (ev) => {
+        if (ev.type === 'gameStart') {
+          stopSeek();
+          const id = ev.game?.gameId || ev.game?.id;
+          for (const [cid, c] of challenges) if (c.id === id || c.outgoing) challenges.delete(cid);
+          if (!id || game?.id === id) return;
+          analysis?.lockEngine('Engine is off: a Lichess game just started.');
+          if (ev.game?.compat?.board === false) {
+            // e.g. a lobby blitz game started on lichess.org: the API won't let us play it here.
+            notice = `You started a ${ev.game.speed || ''} game on lichess.org. Lichess only lets this site play rapid or slower (or challenges), so you can watch it here, 3 moves behind: <a href="#/watch/game/${id}/${me.id}">Watch</a> · <a href="https://lichess.org/${id}" target="_blank" rel="noopener">Open on Lichess</a>`;
+            noticeHtml = true;
+            if (!inView()) renderHome();
+          } else {
+            location.hash = `#/game/${id}`;
+          }
+        } else if (ev.type === 'challenge') {
+          const c = ev.challenge;
+          c.outgoing = c.challenger?.id === me.id;
+          challenges.set(c.id, c);
+          if (!inView()) renderHome();
+        } else if (ev.type === 'challengeCanceled' || ev.type === 'challengeDeclined') {
+          const c = challenges.get(ev.challenge?.id);
+          challenges.delete(ev.challenge?.id);
+          if (ev.type === 'challengeDeclined' && c?.outgoing) { notice = `${c.destUser?.name || 'Your opponent'} declined the challenge.`; noticeHtml = false; }
+          if (!inView()) renderHome();
+        }
+      });
+    } catch (e) {
+      if (e.status === 401) { await logout(); location.reload(); return; }
+      console.warn('event stream', e);
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+// ---------- actions ----------
+async function seek(time, increment, rated, variant) {
+  stopSeek();
+  const ctl = (seekAbort = new AbortController());
+  seekInfo = { time, increment, rated, variant };
+  notice = ''; seekError = '';
+  seekChanged();
+  try {
+    await api.stream('/api/board/seek', () => {}, { method: 'POST', form: { time, increment, rated, variant }, signal: ctl.signal });
+  } catch (e) {
+    if (e.name !== 'AbortError') notice = seekError = `Seek failed: ${e.message}`;
+  }
+  if (seekAbort === ctl) { seekAbort = null; seekInfo = null; seekChanged(); }
+}
+function stopSeek() { seekAbort?.abort(); seekAbort = null; seekInfo = null; }
+// Show the search's state wherever it is on screen: the home page, or the watch screen's sidebar.
+function seekChanged() {
+  if (watch) watch.renderSeek();
+  else if (!inView()) renderHome();
+}
+
+// Rated or casual for quick pairing. The choice is remembered between visits.
+const SEEK_MODE = 'chess-seek-mode';
+const seekRated = () => localStorage.getItem(SEEK_MODE) !== 'casual';
+const modeToggle = () => `<div class="seg" role="radiogroup" aria-label="Rated or casual">${[['rated', 'Rated'], ['casual', 'Casual']]
+  .map(([v, n]) => `<label><input type="radio" name="seek-mode" value="${v}" ${(v === 'rated') === seekRated() ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+const seekWhat = (s) => [`${s.time}+${s.increment}`, s.variant && s.variant !== 'standard' ? VARIANTS.find(([k]) => k === s.variant)?.[1] : '', s.rated ? 'rated' : 'casual'].filter(Boolean).join(' · ');
+
+// Watch screen sidebar: start a quick-pairing search, or see how it's going, without leaving the game you watch.
+function watchSeekHtml() {
+  if (!api) return '';
+  if (seekAbort && seekInfo) {
+    const what = seekWhat(seekInfo);
+    return `<section class="panel seek-status"><h2>Finding a game</h2>
+      <div class="searching">Searching for an opponent…</div><div class="fine">${esc(what)}</div>
+      <p class="fine">The game opens here when Lichess pairs you.</p>
+      <button data-home="cancel-seek">Cancel search</button></section>`;
+  }
+  return `<section class="panel"><h2>Find a game</h2>
+    ${seekError ? `<p class="error">${esc(seekError)}</p>` : ''}
+    <div class="tc-grid">${SEEKS.map(([t, i]) => `<button data-home="seek" data-t="${t}" data-i="${i}"><b>${t}+${i}</b></button>`).join('')}</div>
+    <div class="form seek-opts"><select id="seek-variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+    ${modeToggle()}</div>
+    <p class="fine">Keep watching while Lichess finds you an opponent.</p></section>`;
+}
+
+async function rematch(full, myColor) {
+  const opp = myColor === 'white' ? full.black : full.white;
+  const color = myColor === 'white' ? 'black' : 'white';
+  const limit = full.clock.initial / 1000, increment = full.clock.increment / 1000;
+  const variant = apiVariant(full.variant?.key);
+  if (opp.aiLevel) {
+    await api.challengeAi({ level: opp.aiLevel, limit, increment, color, variant });
+  } else {
+    const c = await api.challengeUser(opp.id || opp.name, { limit, increment, rated: full.rated, color, variant });
+    const ch = c.challenge || c;
+    challenges.set(ch.id, { ...ch, outgoing: true });
+    game.error = `Rematch sent to ${opp.name}. The game starts when they accept.`;
+  }
+}
+
+app.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const data = Object.fromEntries(new FormData(f));
+  if (f.id === 'watch-search') return findPlayerGame(data.who.trim());
+  noticeHtml = false;
+  const [min, inc] = (data.tc || '5+3').split('+').map(Number);
+  const variant = apiVariant(data.variant);
+  if (variant === 'kingOfTheHill' && !isRapidPlus(min, inc)) { notice = 'King of the Hill is rapid or classical only here.'; return renderHome(); }
+  try {
+    notice = '';
+    if (f.id === 'friend-form') {
+      const c = await api.challengeUser(data.user.trim(), { limit: min * 60, increment: inc, rated: data.rated === 'on', color: data.color, variant });
+      const ch = c.challenge || c;
+      challenges.set(ch.id, { ...ch, outgoing: true });
+    } else if (f.id === 'ai-form') {
+      await api.challengeAi({ level: data.level, limit: min * 60, increment: inc, color: data.color, variant });
+    }
+  } catch (err) {
+    notice = err.message;
+  }
+  renderHome();
+});
+
+// Picking King of the Hill limits the time controls to rapid/classical.
+app.addEventListener('change', (e) => {
+  if (e.target.name === 'seek-mode') { localStorage.setItem(SEEK_MODE, e.target.value); return; }
+  if (e.target.name !== 'variant' || !e.target.form) return;
+  const sel = e.target.form.querySelector('select[name=tc]');
+  const list = tcsFor(e.target.value);
+  const keep = list.some(([m, i]) => `${m}+${i}` === sel.value) ? sel.value : `${list[0][0]}+${list[0][1]}`;
+  sel.innerHTML = tcOptions(list, keep);
+});
+
+app.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-home]');
+  // The watch screen's sidebar can start and cancel a search; everything else here is the home page.
+  if (!b || (inView() && !(watch && ['seek', 'cancel-seek'].includes(b.dataset.home)))) return;
+  if (b.dataset.home === 'refresh-live') { renderHome(); return; }
+  const act = b.dataset.home;
+  try {
+    if (act === 'seek') seek(Number(b.dataset.t), Number(b.dataset.i), seekRated(), $('#seek-variant')?.value);
+    else if (act === 'cancel-seek') { stopSeek(); seekChanged(); }
+    else if (act === 'accept') { await api.acceptChallenge(b.dataset.id); challenges.delete(b.dataset.id); }
+    else if (act === 'decline') { await api.declineChallenge(b.dataset.id); challenges.delete(b.dataset.id); renderHome(); }
+    else if (act === 'cancel') { await api.cancelChallenge(b.dataset.id); challenges.delete(b.dataset.id); renderHome(); }
+  } catch (err) {
+    notice = err.message;
+    renderHome();
+  }
+});
+
+// ---------- views ----------
+function renderHeader() {
+  $('#user-slot').innerHTML = me
+    ? `<span class="me">${me.title ? `<b>${esc(me.title)}</b> ` : ''}${esc(me.username)}</span><button id="logout" class="ghost">Log out</button>`
+    : '';
+  $('#logout')?.addEventListener('click', async () => { await logout(); location.hash = ''; location.reload(); });
+}
+
+function renderLoggedOut() {
+  renderHeader();
+  app.innerHTML = `
+    <section class="hero">
+      <h1>Play Lichess with effects</h1>
+      <p>Your Lichess games, on a board that reacts: capture bursts, check pulses, checkmate shockwaves. Built to look good on a vertical stream.</p>
+      ${notice ? `<p class="error">${esc(notice)}</p>` : ''}
+      <button id="login" class="primary big">Log in with Lichess</button>
+      <p class="fine">You'll approve access on lichess.org. This site only asks to play games for you, and you can revoke it anytime in your Lichess settings.</p>
+    </section>
+    <section class="cards">
+      <a class="card" href="/overlay/setup/"><span class="tag">Streaming</span><h2>Chess FX overlay</h2><p>Playing on lichess.org instead? Add the same effects on top of your board in OBS.</p></a>
+      <a class="card" href="/hill/"><span class="tag">Analysis</span><h2>Hill Lab</h2><p>King of the Hill analysis with Fairy-Stockfish in your browser.</p></a>
+    </section>
+    <div class="home logged-out-watch">${watchPanel()}</div>`;
+  $('#login').addEventListener('click', login);
+  loadTv();
+}
+
+const tcOptions = (list, def) => list.map(([m, i]) => `<option value="${m}+${i}" ${`${m}+${i}` === def ? 'selected' : ''}>${m}+${i}</option>`).join('');
+
+async function renderHome() {
+  if (game) return;
+  const incoming = [...challenges.values()].filter((c) => !c.outgoing);
+  const outgoing = [...challenges.values()].filter((c) => c.outgoing);
+  const tc = (c) => (c.timeControl?.type === 'clock' ? c.timeControl.show : c.timeControl?.type || '') + (c.variant?.key && c.variant.key !== 'standard' ? ` · ${c.variant.name}` : '');
+
+  app.innerHTML = `
+    <div class="home">
+      ${notice ? `<div class="notice">${noticeHtml ? notice : esc(notice)}</div>` : ''}
+      <section class="panel" id="playing-panel"><h2>Your live games <button class="ghost small" data-home="refresh-live">Refresh</button></h2><div id="playing"><p class="fine">Loading…</p></div></section>
+
+      ${incoming.length ? `<section class="panel highlight"><h2>Challenges for you</h2>${incoming.map((c) => `
+        <div class="row"><span><b>${esc(c.challenger?.name)}</b> ${c.challenger?.rating ? `(${c.challenger.rating})` : ''} · ${esc(tc(c))} · ${c.rated ? 'rated' : 'casual'}</span>
+        <span><button class="primary" data-home="accept" data-id="${c.id}">Accept</button><button data-home="decline" data-id="${c.id}">Decline</button></span></div>`).join('')}</section>` : ''}
+
+      ${outgoing.length ? `<section class="panel"><h2>Waiting for opponent</h2>${outgoing.map((c) => `
+        <div class="row"><span>Challenge to <b>${esc(c.destUser?.name || 'open')}</b> · ${esc(tc(c))}</span><button data-home="cancel" data-id="${c.id}">Cancel</button></div>`).join('')}</section>` : ''}
+
+      <section class="panel">
+        <h2>Quick pairing</h2>
+        ${seekAbort
+          ? `<div class="row"><span><span class="searching">Searching for an opponent…</span> <small class="fine">${esc(seekWhat(seekInfo || {}))}</small></span><button data-home="cancel-seek">Cancel</button></div>`
+          : `<div class="tc-grid">${SEEKS.map(([t, i]) => `<button data-home="seek" data-t="${t}" data-i="${i}"><b>${t}+${i}</b><small>${t * 60 + 40 * i >= 1500 ? 'Classical' : 'Rapid'}</small></button>`).join('')}</div>
+             <div class="form seek-opts"><select id="seek-variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+             ${modeToggle()}</div>`}
+        <p class="fine">Lichess only allows rapid and slower for lobby games played through its API. For blitz, challenge a friend or the AI below. King of the Hill is rapid and classical only.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Challenge a friend</h2>
+        <form id="friend-form" class="form">
+          <input name="user" placeholder="Lichess username" required autocomplete="off" spellcheck="false">
+          <select name="variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+          <select name="tc">${tcOptions(CHALLENGE_TCS, '5+3')}</select>
+          <select name="color"><option value="random">Random side</option><option value="white">White</option><option value="black">Black</option></select>
+          <label class="check"><input type="checkbox" name="rated"> Rated</label>
+          <button class="primary">Send challenge</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>Play the computer</h2>
+        <form id="ai-form" class="form">
+          <select name="level">${[1, 2, 3, 4, 5, 6, 7, 8].map((l) => `<option value="${l}" ${l === 3 ? 'selected' : ''}>Level ${l}</option>`).join('')}</select>
+          <select name="variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+          <select name="tc">${tcOptions(CHALLENGE_TCS, '5+3')}</select>
+          <select name="color"><option value="random">Random side</option><option value="white">White</option><option value="black">Black</option></select>
+          <button class="primary">Play</button>
+        </form>
+      </section>
+      ${watchPanel()}
+    </div>`;
+  loadTv();
+
+  // Your live games: play here when Lichess allows it through the API, otherwise watch.
+  try {
+    const { nowPlaying = [] } = await api.playing();
+    if (inView()) return;
+    const el = $('#playing');
+    if (!el) return;
+    el.innerHTML = nowPlaying.length ? nowPlaying.map((g) => {
+      const playable = canPlayHere(g);
+      const opp = g.opponent?.ai ? `Lichess AI level ${g.opponent.ai}` : g.opponent?.username || '?';
+      const variant = g.variant?.key && g.variant.key !== 'standard' ? ` · ${esc(g.variant.name)}` : '';
+      const btns = playable
+        ? `<a class="button primary" href="#/game/${esc(g.gameId)}">Play</a>`
+        : `<a class="button" href="#/watch/game/${esc(g.gameId)}/${esc(me.id)}">Watch</a><a class="button ghost" href="https://lichess.org/${esc(g.fullId || g.gameId)}" target="_blank" rel="noopener">Play on Lichess</a>`;
+      return `<div class="row"><span>vs <b>${esc(opp)}</b> · ${esc(g.speed)}${variant} · ${g.isMyTurn ? '<b class="your-turn">your move</b>' : 'their move'}${playable ? '' : '<br><small class="fine">Lobby blitz/bullet can\'t be played through the API, so this one is watch-only here (3 moves behind).</small>'}</span><span class="btns">${btns}</span></div>`;
+    }).join('') : '<p class="fine">No games in progress. Start one below, or start one on lichess.org and it shows up here.</p>';
+  } catch {
+    const el = $('#playing');
+    if (el) el.innerHTML = '<p class="fine">Couldn\'t load your games.</p>';
+  }
+}
+
+// Lichess's rule (lila isBoardCompatible): rapid or slower, or blitz vs the AI / from a challenge / via the API.
+function canPlayHere(g) {
+  if (['rapid', 'classical', 'correspondence'].includes(g.speed)) return true;
+  return g.speed === 'blitz' && (!!g.opponent?.ai || ['friend', 'ai', 'api'].includes(g.source));
+}
+
+// ---------- watching ----------
+function watchPanel() {
+  return `
+    <section class="panel" id="watch-panel">
+      <h2>Watch live games</h2>
+      <form id="watch-search" class="form">
+        <input name="who" placeholder="Find a Lichess player's live game" required autocomplete="off" spellcheck="false">
+        <button>Find game</button>
+      </form>
+      <div id="watch-result"></div>
+      <div id="tv-list" class="tv-grid"><p class="fine">Loading live games…</p></div>
+      <p class="fine">Live games are Lichess TV, shown as they happen. A searched player's game is 3 moves behind, because Lichess delays other people's games for anti-cheating.</p>
+    </section>`;
+}
+
+async function loadTv() {
+  const el = $('#tv-list');
+  if (!el) return;
+  try {
+    const res = await fetch(`${HOST}/api/tv/channels`);
+    const ch = await res.json();
+    if (!$('#tv-list')) return;
+    el.innerHTML = Object.keys(TV_NAMES).filter((k) => ch[k]).map((k) => {
+      const c = ch[k];
+      return `<a class="tv-card" href="#/watch/tv/${k}"><b>${esc(TV_NAMES[k])}</b><span>${c.user?.title ? `<em>${esc(c.user.title)}</em> ` : ''}${esc(c.user?.name)} <small>${c.rating || ''}</small></span></a>`;
+    }).join('');
+  } catch {
+    el.innerHTML = '<p class="fine">Couldn\'t load Lichess TV.</p>';
+  }
+}
+
+async function findPlayerGame(who) {
+  const out = $('#watch-result');
+  if (!who || !out) return;
+  out.innerHTML = '<p class="fine">Searching…</p>';
+  try {
+    const res = await fetch(`${HOST}/api/users/status?ids=${encodeURIComponent(who)}&withGameIds=true`);
+    const [u] = await res.json();
+    if (!u) { out.innerHTML = `<p class="error">No Lichess player called ${esc(who)}.</p>`; return; }
+    const name = `${u.title ? `<em>${esc(u.title)}</em> ` : ''}<b>${esc(u.name)}</b>`;
+    out.innerHTML = u.playingId
+      ? `<div class="row"><span>${name} is playing now</span><span class="btns"><a class="button primary" href="#/watch/game/${esc(u.playingId)}/${esc(u.id)}">Watch</a></span></div>`
+      : `<p class="fine">${name} isn't playing right now${u.online ? ' (online)' : ''}.</p>`;
+  } catch {
+    out.innerHTML = '<p class="error">Couldn\'t reach Lichess.</p>';
+  }
+}
+
+start();

@@ -1,0 +1,93 @@
+# chess.connermccarthy.com
+#   /          → obs-chess/dist (play Lichess with effects; overlay at /overlay/, setup at /overlay/setup/)
+#   /hill/     → chess-webapp (Hill Lab, King of the Hill analysis; its own repo ConnerMcCarthy/chess)
+# Installed at /etc/nginx/sites-available/chess.connermccarthy.com
+
+server {
+  listen 80;
+  server_name chess.connermccarthy.com;
+
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  server_name chess.connermccarthy.com;
+
+  root /home/ubuntu/obs-chess/dist;
+  index index.html;
+
+  ssl_certificate /etc/letsencrypt/live/chess.connermccarthy.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/chess.connermccarthy.com/privkey.pem;
+  include /etc/letsencrypt/options-ssl-nginx.conf;
+  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+  # Cross-origin isolation: Hill Lab's threaded Stockfish needs it. The overlay's Lichess
+  # requests are CORS fetches, which still work under these headers.
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header Cross-Origin-Opener-Policy "same-origin" always;
+  add_header Cross-Origin-Embedder-Policy "require-corp" always;
+  add_header Cross-Origin-Resource-Policy "same-origin" always;
+
+  # Never serve dotfiles such as .git/ (except ACME challenges).
+  location ~ /\.(?!well-known) {
+    return 404;
+  }
+
+  # ----- Hill Lab -----
+  location = /hill {
+    return 301 /hill/;
+  }
+  location ^~ /hill/ {
+    alias /home/ubuntu/chess-webapp/;
+    index index.html;
+
+    # ^~ skips the server-level regex locations, so repeat the dotfile guard here.
+    location ~ /\. {
+      return 404;
+    }
+    location ~* \.wasm$ {
+      default_type application/wasm;
+    }
+  }
+
+  # ----- Overlay: always revalidate so OBS picks up new versions -----
+  # Status relay for the "what I'm doing" overlay (server/status-relay.mjs, PM2 chess-status).
+  location ^~ /status/api/ {
+    proxy_pass http://127.0.0.1:3008;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_buffering off;              # Server-Sent Events
+    proxy_cache off;
+    proxy_read_timeout 1h;
+    client_max_body_size 4k;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+  }
+
+  location = /overlay {
+    return 301 /overlay/;
+  }
+  location ^~ /overlay/ {
+    expires -1;
+  }
+
+  # ----- Play site: the page is always revalidated; its JS/CSS names are content-hashed -----
+  location = / {
+    expires -1;
+    try_files /index.html =404;
+  }
+  location = /index.html {
+    expires -1;
+  }
+  location ^~ /assets/ {
+    expires 7d;
+  }
+
+  location / {
+    try_files $uri $uri/ =404;
+  }
+}

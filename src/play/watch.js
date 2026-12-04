@@ -1,0 +1,258 @@
+// Watch a live Lichess game (read-only) with the same board, player bars, clocks and effects.
+// Two sources:
+//   tv:<channel>  /api/tv/{channel}/feed  live; follows the channel to its next game automatically
+//   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
+import { Chess } from 'chess.js';
+import { analyzeMove, boardFromFen, withoutCastling } from '../events.js';
+import { Board } from './board.js';
+import { HOST, readNdjson } from './lichess.js';
+
+const HILL = ['d4', 'e4', 'd5', 'e5'];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtClock = (ms) => {
+  if (ms == null || Number.isNaN(ms)) return '–';
+  const s = Math.max(0, ms) / 1000;
+  if (s < 10) return `0:0${s.toFixed(1)}`;
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+};
+const END = { mate: 'Checkmate', resign: 'Resignation', stalemate: 'Stalemate', timeout: 'Opponent left', draw: 'Draw', outoftime: 'Time out', aborted: 'Aborted', noStart: 'Aborted', variantEnd: 'King reached the hill' };
+
+// chess.js can't load every variant position (e.g. Chess960 castling rights). Fall back to a
+// minimal read-only stand-in built straight from the FEN so the board still renders.
+function positionFrom(fen) {
+  try { return new Chess(withoutCastling(fen)); } catch { /* fall through */ }   // display only; 960 rights would confuse chess.js
+  const placement = boardFromFen(fen);
+  const turn = fen.split(' ')[1] || 'w';
+  const rows = [];
+  for (let r = 8; r >= 1; r--) {
+    rows.push([...'abcdefgh'].map((f) => {
+      const p = placement[f + r];
+      return p ? { square: f + r, type: p.toLowerCase(), color: p === p.toUpperCase() ? 'w' : 'b' } : null;
+    }));
+  }
+  return { board: () => rows, inCheck: () => false, turn: () => turn, moves: () => [] };
+}
+
+export class WatchView {
+  // seekHtml(): the sidebar's "find a game" panel (built by main.js, which owns the Lichess seek), or ''.
+  constructor(root, { onExit, seekHtml = () => '' }) {
+    this.root = root;
+    this.onExit = onExit;
+    this.seekHtml = seekHtml;
+    this.fx = null;
+  }
+
+  // source: { tv: 'blitz' } or { game: 'abcd1234', color: 'white'|'black' }
+  open(source, fx) {
+    this.close();
+    this.fx = fx;
+    this.source = source;
+    this.delayed = !!source.game;
+    this.reset();
+    this.root.innerHTML = `
+      <div class="game">
+        <div class="board-col">
+          <div class="player top"></div>
+          <div class="board-wrap"><div class="board-host"></div></div>
+          <div class="player bottom"></div>
+        </div>
+        <aside class="side">
+          <div class="status-line"></div>
+          <div class="actions"></div>
+          <div class="watch-seek"></div>
+        </aside>
+      </div>`;
+    this.board = new Board(this.root.querySelector('.board-host'), { onMove: () => {} });
+    fx.getBoard = () => this.board.rect();
+    this.root.addEventListener('click', this.onClick = (e) => this.click(e));
+    this.tick = setInterval(() => this.renderClocks(), 100);
+    this.render();
+    this.renderSeek();
+    this.connect();
+  }
+
+  // Only when the search starts or stops: render() runs on every move and would reset the selects.
+  renderSeek() {
+    const el = this.root.querySelector('.watch-seek');
+    if (el) el.innerHTML = this.seekHtml();
+  }
+
+  reset() {
+    this.gameId = this.source.game || null;
+    this.fen = null;
+    this.lastMove = null;
+    this.players = { white: {}, black: {} };
+    this.clock = null;           // { wc, bc (seconds), at }
+    this.tc = null;              // { limit, increment } in seconds, when Lichess says
+    this.status = 'started';
+    this.winner = null;
+    this.variant = this.source.tv === 'kingOfTheHill' ? 'kingOfTheHill' : 'standard';
+    this.baseOrientation = this.source.color || 'white';
+    this.error = '';
+    this.hillShown = false;
+    if (this.fx) this.fx.lowTime = 0;
+  }
+
+  close() {
+    this.abort?.abort();
+    this.abort = null;
+    clearInterval(this.tick);
+    if (this.onClick) this.root.removeEventListener('click', this.onClick);
+    if (this.fx) { this.fx.lowTime = 0; this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 }); }
+  }
+
+  get orientation() {
+    return this.flipped ? (this.baseOrientation === 'white' ? 'black' : 'white') : this.baseOrientation;
+  }
+
+  async connect() {
+    const ctl = (this.abort = new AbortController());
+    const url = this.source.tv
+      ? `${HOST}/api/tv/${encodeURIComponent(this.source.tv)}/feed`
+      : `${HOST}/api/stream/game/${encodeURIComponent(this.source.game)}`;
+    try {
+      const res = await fetch(url, { signal: ctl.signal });
+      if (!res.ok) throw new Error(res.status === 404 ? 'Game not found.' : res.status === 429 ? 'Lichess rate limit: try again in a minute.' : `HTTP ${res.status}`);
+      await readNdjson(res, (m) => this.onMsg(m));
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      this.error = e.message;
+      this.render();
+      return;
+    }
+    // TV feeds shouldn't end; if one does, reconnect. Single games end when the game does.
+    if (this.abort === ctl && this.source.tv) setTimeout(() => this.abort === ctl && this.connect(), 2000);
+  }
+
+  onMsg(m) {
+    if (m.t === 'featured') {
+      // TV: a new game is featured. Reset and show it.
+      const d = m.d;
+      const keepFlip = this.flipped;
+      this.reset();
+      this.flipped = keepFlip;
+      this.gameId = d.id;
+      this.baseOrientation = d.orientation || 'white';
+      for (const p of d.players || []) this.players[p.color] = { name: p.user?.name, title: p.user?.title, rating: p.rating, ai: p.ai };
+      const w = d.players?.find((p) => p.color === 'white'), b = d.players?.find((p) => p.color === 'black');
+      this.clock = w?.seconds != null ? { wc: w.seconds, bc: b?.seconds, at: performance.now() } : null;
+      this.setPosition(d.fen, null, false);
+      return;
+    }
+    if (m.t === 'fen') { this.update(m.d); return; }
+    // Public game stream: first and last messages describe the game; the rest are positions.
+    if (m.players) {
+      for (const c of ['white', 'black']) {
+        const p = m.players[c] || {};
+        this.players[c] = { name: p.user?.name || (p.aiLevel ? `Lichess AI level ${p.aiLevel}` : '?'), title: p.user?.title, rating: p.rating };
+      }
+      if (m.variant?.key) this.variant = m.variant.key;
+      if (m.clock) this.tc = { limit: m.clock.initial, increment: m.clock.increment };
+      // Searched for a player: put them at the bottom.
+      const u = this.source.user?.toLowerCase();
+      if (u && !this.source.color) this.baseOrientation = m.players.black?.user?.id === u ? 'black' : 'white';
+      const st = typeof m.status === 'string' ? m.status : m.status?.name;
+      if (st && st !== 'started' && st !== 'created' && this.fen) this.ended(st, m.winner);
+      this.render();
+    }
+    if (m.fen) this.update(m);
+  }
+
+  update(d) {
+    if (typeof d.wc === 'number') this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
+    const effects = !!this.fen && !!d.lm && d.fen !== this.fen;
+    this.setPosition(d.fen, d.lm, effects);
+  }
+
+  setPosition(fen, lm, effects) {
+    if (!fen) return;
+    if (!fen.includes(' ')) fen += ' w - - 0 1';  // TV sometimes sends placement only
+    const prev = this.fen;
+    this.fen = fen;
+    this.lastMove = lm || null;
+    if (effects && this.fx) {
+      const kingTo = lm.slice(2, 4), mover = boardFromFen(prev)[lm.slice(0, 2)];
+      if (this.variant === 'kingOfTheHill' && mover?.toLowerCase() === 'k' && HILL.includes(kingTo)) {
+        const color = mover === 'K' ? 'w' : 'b';
+        this.fx.play({ type: 'move', from: lm.slice(0, 2), to: kingTo, color, piece: 'k' });
+        this.fx.play({ type: 'hill', square: kingTo, winner: color });
+        this.hillShown = true;
+      } else {
+        for (const ev of analyzeMove(prev, fen, lm, Chess)) this.fx.play(ev);
+      }
+    }
+    this.render();
+  }
+
+  ended(status, winner) {
+    if (this.status !== 'started') return;
+    this.status = status;
+    this.winner = winner || null;
+    if (!this.fx) return;
+    this.fx.lowTime = 0;
+    if (status === 'mate' || status === 'stalemate') return;  // shown from the position
+    if (status === 'variantEnd' && this.variant === 'kingOfTheHill') {
+      if (!this.hillShown) this.fx.play({ type: 'hill', square: HILL.find((sq) => boardFromFen(this.fen)[sq]?.toLowerCase() === 'k'), winner: winner === 'black' ? 'b' : 'w' });
+      return;
+    }
+    const w = winner === 'white' ? 'w' : winner === 'black' ? 'b' : null;
+    const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
+    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text });
+  }
+
+  click(e) {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'flip') { this.flipped = !this.flipped; this.render(); }
+    else if (b.dataset.act === 'back') this.onExit();
+  }
+
+  // ---------- rendering ----------
+  turn() { return (this.fen?.split(' ')[1] || 'w') === 'w' ? 'white' : 'black'; }
+
+  clockMs(color) {
+    if (!this.clock) return null;
+    const base = (color === 'white' ? this.clock.wc : this.clock.bc) * 1000;
+    const running = this.status === 'started' && this.turn() === color && this.fen && this.lastMove;
+    return running ? base - (performance.now() - this.clock.at) : base;
+  }
+
+  playerHtml(color) {
+    const p = this.players[color] || {};
+    const title = p.title ? `<span class="title">${esc(p.title)}</span> ` : '';
+    const rating = p.rating ? `<span class="rating">${p.rating}</span>` : '';
+    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(p.name || '…')}</span>${rating}</div><div class="clock" data-color="${color}">–</div>`;
+  }
+
+  renderClocks() {
+    for (const el of this.root.querySelectorAll('.clock')) {
+      const c = el.dataset.color, ms = this.clockMs(c);
+      el.textContent = fmtClock(ms);
+      const running = this.status === 'started' && this.turn() === c && !!this.lastMove;
+      el.classList.toggle('running', running);
+      el.classList.toggle('low', ms != null && ms < 20000);
+    }
+  }
+
+  render() {
+    if (this.fen) {
+      this.board.set({ chess: positionFrom(this.fen), orientation: this.orientation, lastMove: this.lastMove, movable: null, hill: this.variant === 'kingOfTheHill' });
+    }
+    const bottom = this.orientation, top = bottom === 'white' ? 'black' : 'white';
+    this.root.querySelector('.player.top').innerHTML = this.playerHtml(top);
+    this.root.querySelector('.player.bottom').innerHTML = this.playerHtml(bottom);
+    this.renderClocks();
+
+    const src = this.source.tv ? `Lichess TV · ${esc(TV_NAMES[this.source.tv] || this.source.tv)} · live` : 'Watching · 3 moves behind (Lichess delays other people\'s live games)';
+    let status = !this.fen ? 'Connecting…' : this.status === 'started' ? `${this.turn() === 'white' ? 'White' : 'Black'} to move` : [END[this.status] || this.status, this.winner ? `${this.winner === 'white' ? 'White' : 'Black'} wins` : ''].filter(Boolean).join(' · ');
+    if (this.source.tv && this.status !== 'started') status += ' · next game soon';
+    this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div><div class="info">${src}</div>${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}`;
+    const link = this.gameId ? `<a class="button ghost" href="https://lichess.org/${esc(this.gameId)}" target="_blank" rel="noopener">Open on Lichess</a>` : '';
+    this.root.querySelector('.actions').innerHTML = `<button data-act="back">Back</button><button data-act="flip" class="ghost">Flip board</button>${link}`;
+  }
+}
+
+export const TV_NAMES = {
+  best: 'Top rated', bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', classical: 'Classical',
+  ultraBullet: 'UltraBullet', kingOfTheHill: 'King of the Hill', chess960: 'Chess960',
+};

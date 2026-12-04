@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess FX overlay setup</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0e14; color: #e8eef6; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
+  main { width: min(1140px, 94vw); margin: 0 auto; padding: 32px 0 64px; display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  a { color: #5ee7ff; }
+  h1 { margin: 0 0 4px; font-size: 30px; }
+  .sub { color: #9aa7b8; margin: 0 0 24px; }
+  fieldset { border: 1px solid #243047; border-radius: 12px; padding: 16px 18px 18px; margin: 0 0 18px; background: #11161f; }
+  legend { padding: 0 6px; font-weight: 600; }
+  label { display: block; margin: 10px 0 4px; color: #c3cedb; font-size: 14px; }
+  input[type=text], input[type=password], input[type=number] { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #2c3a52; background: #0b0e14; color: inherit; font: inherit; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .hint { color: #7d8a9c; font-size: 13px; margin: 6px 0 0; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: #c3cedb; font-size: 14px; }
+  .url { display: flex; gap: 8px; }
+  .url input { font-family: ui-monospace, monospace; font-size: 13px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 0; background: #5ee7ff; color: #06202a; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  button.secondary { background: #243047; color: #e8eef6; }
+  ol { padding-left: 20px; margin: 8px 0 0; }
+  li { margin-bottom: 6px; }
+  code { background: #1c2433; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+  .preview-wrap { position: sticky; top: 24px; }
+  .canvas { position: relative; width: 340px; aspect-ratio: 9 / 16; background: #161a22; border: 1px solid #243047; border-radius: 8px; overflow: hidden; }
+  .canvas .board { position: absolute; background: repeating-conic-gradient(#b58863 0 25%, #f0d9b5 0 50%) 0 0 / 25% 25%; cursor: move; touch-action: none; z-index: 2; outline: 2px solid transparent; }
+  .canvas .board.snapped { outline-color: #5ee7ff; }
+  .canvas .handle { position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; border-radius: 50%; background: #5ee7ff; border: 2px solid #06202a; cursor: nwse-resize; }
+  .canvas .guide { position: absolute; background: #5ee7ff; opacity: .8; z-index: 3; pointer-events: none; }
+  .canvas iframe { position: absolute; z-index: 4; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: transparent; color-scheme: normal; } /* must match the overlay's scheme or Chrome paints it opaque */
+  .warn { color: #ffb86b; }
+  .tabs { display: flex; gap: 8px; margin: 4px 0 6px; flex-wrap: wrap; }
+  .tab { background: #1c2433; color: #c3cedb; font-weight: 500; }
+  .tab.active { background: #5ee7ff; color: #06202a; font-weight: 600; }
+  .url + label { margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <p><a href="/">← Chess</a></p>
+    <h1>Chess FX overlay setup</h1>
+    <p class="sub">Fill this in, copy the URL for each canvas, and paste it into an OBS Browser source. Works for vertical (1080×1920) and horizontal (1920×1080) at the same time. No Interact window needed.</p>
+
+    <fieldset>
+      <legend>Lichess</legend>
+      <label for="user">Username</label>
+      <input id="user" type="text" autocomplete="off" spellcheck="false" placeholder="your Lichess username">
+      <label for="token">Token (optional, for real-time effects in rapid and classical)</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="lip_…">
+      <p class="hint">Create one at lichess.org → Preferences → API access tokens, with only <b>"Play games using the Board API"</b> ticked. It stays in your browser and goes into the URL after <code>#</code>, which browsers never send to this server. Without it, effects run 3 moves behind.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Where the board is in each canvas</legend>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" data-layout="vertical" role="tab">Vertical · 1080×1920</button>
+        <button type="button" class="tab" data-layout="horizontal" role="tab">Horizontal · 1920×1080</button>
+      </div>
+      <div class="row">
+        <div><label for="bx">Board X</label><input id="bx" type="number"></div>
+        <div><label for="by">Board Y</label><input id="by" type="number"></div>
+        <div><label for="bs">Board size</label><input id="bs" type="number"></div>
+      </div>
+      <p class="hint">Each layout keeps its own numbers. In OBS, right-click that canvas's board capture → Transform → Edit Transform. Use <b>Position X</b>, <b>Position Y</b> and the <b>Size</b> width. Crop the capture to exactly the board first.</p>
+      <label class="check"><input id="flip" type="checkbox"> Always show Black at the bottom (normally automatic)</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Your OBS URLs</legend>
+      <label>Vertical overlay: Browser source <b>1080 × 1920</b></label>
+      <div class="url"><input id="url-vertical" type="text" readonly><button data-copy="vertical">Copy</button></div>
+      <label>Horizontal overlay: Browser source <b>1920 × 1080</b></label>
+      <div class="url"><input id="url-horizontal" type="text" readonly><button data-copy="horizontal">Copy</button></div>
+      <p class="hint" id="token-note"></p>
+      <ol>
+        <li>In each canvas, add a <b>Browser</b> source (or open your existing one).</li>
+        <li><b>Untick Local file</b>, paste that canvas's URL, and set Width and Height as shown above it.</li>
+        <li>Put it above your board capture and make it fill the canvas (<b>Ctrl+F</b>).</li>
+        <li>Check the effects land on the right squares: add <code>&amp;demo=1</code> to the end of the URL for a test game, then take it off again.</li>
+      </ol>
+    </fieldset>
+  </section>
+
+  <aside class="preview-wrap">
+    <div class="canvas" id="canvas"><div class="board" id="board"><div class="handle" id="handle" title="Drag to resize"></div></div><iframe id="frame" title="Overlay preview"></iframe></div>
+    <label class="check"><input id="snap" type="checkbox" checked> Snap to edges and center</label>
+    <p class="hint">Drag the board to move it and drag the corner dot to resize it, to match where your board sits in OBS. The numbers update as you drag.</p>
+    <button class="secondary" id="demo">Play demo here</button>
+  </aside>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const LAYOUTS = {
+    vertical: { cw: 1080, ch: 1920, bx: 0, by: 420, bs: 1080 },
+    horizontal: { cw: 1920, ch: 1080, bx: 420, by: 0, bs: 1080 },
+  };
+  const saved = JSON.parse(localStorage.getItem('chessfx-setup') || '{}');
+  const state = {
+    user: saved.user || '', token: saved.token || '', flip: !!saved.flip,
+    active: saved.active || 'vertical',
+    layouts: { vertical: { ...LAYOUTS.vertical, ...saved.layouts?.vertical }, horizontal: { ...LAYOUTS.horizontal, ...saved.layouts?.horizontal } },
+  };
+  // Older single-layout settings become the vertical layout.
+  if (!saved.layouts && saved.bs) Object.assign(state.layouts.vertical, { bx: +saved.bx || 0, by: +saved.by || 0, bs: +saved.bs || 1080 });
+
+  $('user').value = state.user; $('token').value = state.token; $('flip').checked = state.flip;
+  const L = () => state.layouts[state.active];
+  const PREVIEW_W = 340;
+  const int = (v) => Math.round(Number(v) || 0);
+
+  function urlFor(name) {
+    const l = state.layouts[name];
+    const q = new URLSearchParams();
+    if (state.user) q.set('user', state.user);
+    q.set('board', `${l.bx},${l.by},${l.bs}`);
+    if (state.flip) q.set('flip', '1');
+    let url = `${location.origin}/overlay/?${q.toString().replace(/%2C/g, ',')}`;
+    if (state.token) url += `#token=${encodeURIComponent(state.token)}`;
+    return url;
+  }
+
+  function showLayout() {
+    for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.layout === state.active);
+    $('bx').value = L().bx; $('by').value = L().by; $('bs').value = L().bs;
+    $('frame').removeAttribute('src');
+    build();
+  }
+
+  function build() {
+    state.user = $('user').value.trim(); state.token = $('token').value.trim(); state.flip = $('flip').checked;
+    Object.assign(L(), { bx: int($('bx').value), by: int($('by').value), bs: Math.max(1, int($('bs').value)) });
+    localStorage.setItem('chessfx-setup', JSON.stringify(state));
+
+    $('url-vertical').value = urlFor('vertical');
+    $('url-horizontal').value = urlFor('horizontal');
+    $('token-note').innerHTML = state.token
+      ? '<span class="warn">These URLs contain your token: don\'t show OBS\'s source settings on stream.</span>'
+      : (state.user ? '' : '<span class="warn">Add your Lichess username (or a token) so the overlay knows whose games to follow.</span>');
+
+    // Preview the active layout at its aspect ratio.
+    const l = L(), W = PREVIEW_W, s = W / l.cw;
+    $('canvas').style.aspectRatio = `${l.cw} / ${l.ch}`;
+    Object.assign($('board').style, { left: l.bx * s + 'px', top: l.by * s + 'px', width: l.bs * s + 'px', height: l.bs * s + 'px' });
+    Object.assign($('frame').style, { width: l.cw + 'px', height: l.ch + 'px', transform: `scale(${s})` });
+  }
+
+  for (const id of ['user', 'token', 'bx', 'by', 'bs', 'flip']) $(id).addEventListener('input', build);
+  for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => { state.active = t.dataset.layout; showLayout(); });
+  for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', async () => {
+    await navigator.clipboard.writeText($(`url-${b.dataset.copy}`).value);
+    b.textContent = 'Copied';
+    setTimeout(() => (b.textContent = 'Copy'), 1500);
+  });
+  // ----- drag the board in the preview; optional snapping -----
+  let drag = null;
+  const SNAP = 0.025;  // snap distance: 2.5% of the canvas's longer side
+  function snap(v, targets, dist) {
+    let best = null;
+    for (const t of targets) if (Math.abs(v - t) <= dist && (best === null || Math.abs(v - t) < Math.abs(v - best))) best = t;
+    return best;
+  }
+  function guides(lines) {
+    for (const g of $('canvas').querySelectorAll('.guide')) g.remove();
+    const s = PREVIEW_W / L().cw;
+    for (const [axis, at] of lines) {
+      const g = document.createElement('div');
+      g.className = 'guide';
+      Object.assign(g.style, axis === 'x'
+        ? { left: at * s - 1 + 'px', top: 0, width: '2px', height: '100%' }
+        : { top: at * s - 1 + 'px', left: 0, height: '2px', width: '100%' });
+      $('canvas').appendChild(g);
+    }
+  }
+  $('board').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    drag = { mode: e.target.id === 'handle' ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, start: { ...L() } };
+    $('board').setPointerCapture(e.pointerId);
+  });
+  $('board').addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const l = L(), st = drag.start, s = PREVIEW_W / l.cw;
+    const dx = (e.clientX - drag.sx) / s, dy = (e.clientY - drag.sy) / s;
+    const dist = Math.max(l.cw, l.ch) * SNAP, on = $('snap').checked, lines = [];
+    if (drag.mode === 'move') {
+      let x = st.bx + dx, y = st.by + dy;
+      if (on) {
+        const sx = snap(x, [0, l.cw - st.bs, (l.cw - st.bs) / 2], dist);
+        const sy = snap(y, [0, l.ch - st.bs, (l.ch - st.bs) / 2], dist);
+        if (sx !== null) { x = sx; lines.push(['x', sx === (l.cw - st.bs) / 2 ? l.cw / 2 : sx === 0 ? 0 : l.cw]); }
+        if (sy !== null) { y = sy; lines.push(['y', sy === (l.ch - st.bs) / 2 ? l.ch / 2 : sy === 0 ? 0 : l.ch]); }
+      }
+      Object.assign(l, { bx: Math.round(x), by: Math.round(y) });
+    } else {
+      let size = Math.max(40, st.bs + Math.max(dx, dy));
+      if (on) {
+        // Snap so the board's right or bottom edge meets the canvas edge.
+        const ss = snap(size, [l.cw - st.bx, l.ch - st.by], dist);
+        if (ss !== null) { size = ss; lines.push(ss === l.cw - st.bx ? ['x', l.cw] : ['y', l.ch]); }
+      }
+      l.bs = Math.round(size);
+    }
+    $('board').classList.toggle('snapped', lines.length > 0);
+    guides(lines);
+    $('bx').value = l.bx; $('by').value = l.by; $('bs').value = l.bs;
+    build();
+  });
+  const endDrag = () => { if (!drag) return; drag = null; guides([]); $('board').classList.remove('snapped'); };
+  $('board').addEventListener('pointerup', endDrag);
+  $('board').addEventListener('pointercancel', endDrag);
+
+  $('demo').addEventListener('click', () => {
+    // Demo only: no username or token, so the preview never connects to Lichess.
+    const l = L();
+    $('frame').src = `/overlay/?board=${l.bx},${l.by},${l.bs}&demo=1${state.flip ? '&flip=1' : ''}&t=${Date.now()}`;
+  });
+  showLayout();
+</script>
+</body>
+</html>
