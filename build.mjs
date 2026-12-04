@@ -4,6 +4,7 @@
 //   dist/assets/pieces/            piece images
 //   dist/overlay/index.html        the OBS overlay (one self-contained file)
 //   dist/overlay/setup/index.html  URL builder + preview
+//   dist/overlay/status/index.html "what I'm doing" overlay (fed by server/status-relay.mjs)
 //   dist/chess-fx.html             same overlay, for use as an OBS "Local file"
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, rmSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { createHash } from 'node:crypto';
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/overlay/setup', { recursive: true });
+mkdirSync('dist/overlay/status', { recursive: true });
 mkdirSync('dist/assets', { recursive: true });
 
 // ----- overlay -----
@@ -20,6 +22,7 @@ const overlay = readFileSync('src/overlay.html', 'utf8').replace('/*BUNDLE*/', (
 writeFileSync('dist/chess-fx.html', overlay);
 writeFileSync('dist/overlay/index.html', overlay);
 copyFileSync('src/site/setup.html', 'dist/overlay/setup/index.html');
+copyFileSync('src/site/status.html', 'dist/overlay/status/index.html');
 
 // ----- play site -----
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10);

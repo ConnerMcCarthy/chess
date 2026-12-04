@@ -5,7 +5,7 @@ const FILES = 'abcdefgh';
 const PIECE_URL = (color, type) => `/assets/pieces/cburnett/${color}${type.toUpperCase()}.svg`;
 
 // Right-click drawing colours, as on Lichess: plain = green, Shift = red, Alt = blue, Shift+Alt = yellow.
-const BRUSHES = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00' };
+const BRUSHES = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00', engine: '#1d63d8' };
 const brushFor = (e) => (e.shiftKey && e.altKey ? 'yellow' : e.shiftKey ? 'red' : e.altKey ? 'blue' : 'green');
 
 function cellToSquare(col, row, orientation) {
@@ -27,6 +27,7 @@ export class Board {
     this.check = null;
     this.drag = null;
     this.shapes = [];              // right-click arrows and circles: {orig, dest?, brush}
+    this.autoShapes = [];          // engine arrows: {orig, dest, brush, opacity?, width?}; drawn under yours
     this.drawing = null;           // shape being drawn right now
 
     el.classList.add('board');
@@ -68,7 +69,7 @@ export class Board {
         if (!this.dests.has(m.from)) this.dests.set(m.from, []);
         if (!this.dests.get(m.from).includes(m.to)) this.dests.get(m.from).push(m.to);
         // Castling can also be done by dropping the king on its rook (like Lichess).
-        if (/[kq]/.test(m.flags)) {
+        if (/[kq]/.test(m.flags) && chess.get(m.to)?.type !== 'r') {   // Chess960 castles are already king-onto-rook
           const rookSq = (m.flags.includes('k') ? 'h' : 'a') + m.from[1];
           this.castleBy.set(m.from + rookSq, m.to);
           this.dests.get(m.from).push(rookSq);
@@ -130,11 +131,11 @@ export class Board {
   // ---------- right-click arrows and circles ----------
   renderShapes() {
     const center = (sq) => { const { col, row } = squareToCell(sq, this.orientation); return [col + 0.5, row + 0.5]; };
-    const all = this.drawing ? [...this.shapes, { ...this.drawing, current: true }] : this.shapes;
+    const all = [...this.autoShapes, ...this.shapes, ...(this.drawing ? [{ ...this.drawing, current: true }] : [])];
     const used = new Set(all.map((s) => s.brush));
     const defs = [...used].map((b) => `<marker id="ah-${b}" orient="auto" markerWidth="4" markerHeight="8" refX="2.05" refY="2.01" markerUnits="strokeWidth"><path d="M0,0 V4 L3,2 Z" fill="${BRUSHES[b]}"/></marker>`).join('');
     const parts = all.map((s) => {
-      const color = BRUSHES[s.brush], op = s.current ? 0.6 : 0.85;
+      const color = BRUSHES[s.brush], op = s.opacity ?? (s.current ? 0.6 : 0.85), sw = 0.156 * (s.width || 1);
       const [x1, y1] = center(s.orig);
       if (!s.dest || s.dest === s.orig) {
         return `<circle cx="${x1}" cy="${y1}" r="0.44" fill="none" stroke="${color}" stroke-width="0.0625" opacity="${op}"/>`;
@@ -142,10 +143,12 @@ export class Board {
       const [x2, y2] = center(s.dest);
       // Stop the line short so the arrowhead tip lands in the middle of the target square.
       const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), cut = 0.3 / len;
-      return `<line x1="${x1}" y1="${y1}" x2="${x2 - dx * cut}" y2="${y2 - dy * cut}" stroke="${color}" stroke-width="0.156" stroke-linecap="round" marker-end="url(#ah-${s.brush})" opacity="${op}"/>`;
+      return `<line x1="${x1}" y1="${y1}" x2="${x2 - dx * cut}" y2="${y2 - dy * cut}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" marker-end="url(#ah-${s.brush})" opacity="${op}"/>`;
     });
     this.shapeLayer.innerHTML = `<defs>${defs}</defs>${parts.join('')}`;
   }
+
+  setAutoShapes(list) { this.autoShapes = list || []; this.renderShapes(); }
 
   toggleShape(shape) {
     const same = (s) => s.orig === shape.orig && (s.dest || s.orig) === (shape.dest || shape.orig);

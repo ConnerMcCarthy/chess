@@ -228,6 +228,244 @@ export class Effects {
     });
   }
 
+  // A wiggling tentacle from one square toward a point; `reach` 0..1 of the way. Tapers, with sucker dots.
+  tentacle(fromSq, target, { color, life = 2.2, delay = 0, reach = 1, curl = 1, width = 0.2 }) {
+    let age = -delay;
+    const phase = Math.random() * Math.PI * 2;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        if (age < 0) return;
+        const a = this.center(fromSq);
+        const b = typeof target === 'string' ? this.center(target) : { x: a.x + target.dx * a.s, y: a.y + target.dy * a.s };
+        const grow = Math.min(1, age / 0.45), fade = Math.min(1, (life - age) / 0.5);
+        const ease = 1 - Math.pow(1 - grow, 3);
+        const len0 = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        // start at the edge of the knight's square so the arms don't pile up over the piece
+        const ox = a.x + ((b.x - a.x) / len0) * a.s * 0.38, oy = a.y + ((b.y - a.y) / len0) * a.s * 0.38;
+        const dx = b.x - ox, dy = b.y - oy, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const n = 22, pts = [];
+        for (let i = 0; i <= n; i++) {
+          const u = (i / n) * ease * reach;
+          // wave travels down the arm; amplitude grows toward the tip, then the tip curls
+          const wave = Math.sin(u * 9 - t * 7 + phase) * a.s * 0.16 * u * curl;
+          const hook = Math.sin(u * Math.PI) * a.s * 0.35 * curl * Math.sin(phase);
+          pts.push({ x: ox + dx * u + nx * (wave + hook), y: oy + dy * u + ny * (wave + hook), u });
+        }
+        ctx.lineCap = 'round';
+        // soft glow (additive), then the arm itself painted solid so overlapping arms stay pink, not white
+        for (let i = 0; i < n; i++) {
+          const p = pts[i], q = pts[i + 1];
+          ctx.strokeStyle = color; ctx.globalAlpha = 0.16 * fade;
+          ctx.lineWidth = (a.s * width * (1 - p.u * 0.75) + 1) * 3.2;
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        for (let i = 0; i < n; i++) {
+          const p = pts[i], q = pts[i + 1];
+          ctx.strokeStyle = color; ctx.globalAlpha = 0.92 * fade;
+          ctx.lineWidth = a.s * width * (1 - p.u * 0.75) + 1;
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+        }
+        ctx.fillStyle = '#ffffff';
+        for (let i = 3; i < n; i += 3) {
+          const p = pts[i];
+          ctx.globalAlpha = 0.55 * fade;
+          ctx.beginPath(); ctx.arc(p.x, p.y, a.s * 0.035 * (1 - p.u * 0.6), 0, Math.PI * 2); ctx.fill();
+        }
+      },
+    });
+  }
+
+  // A bolt that shoots from one square to another, then glows and flickers.
+  prong(fromSq, toSq, { color, life = 1.5, delay = 0 }) {
+    let age = -delay;
+    const seed = Math.random() * 100;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        if (age < 0) return;
+        const a = this.center(fromSq), b = this.center(toSq);
+        const shoot = Math.min(1, age / 0.22), fade = Math.min(1, (life - age) / 0.45);
+        const ex = a.x + (b.x - a.x) * shoot, ey = a.y + (b.y - a.y) * shoot;
+        const dx = ex - a.x, dy = ey - a.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+        ctx.strokeStyle = color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y);
+        const segs = 7;
+        for (let i = 1; i < segs; i++) {
+          const u = i / segs, j = Math.sin(seed + i * 12.9 + t * 30) * a.s * 0.09;
+          ctx.lineTo(a.x + dx * u + nx * j, a.y + dy * u + ny * j);
+        }
+        ctx.lineTo(ex, ey);
+        glowStroke(ctx, a.s * 0.06 + 1, fade);
+        // arrowhead-ish spark at the tip
+        ctx.globalAlpha = fade;
+        const d = a.s * 0.9;
+        ctx.drawImage(glowSprite(color), ex - d / 2, ey - d / 2, d, d);
+      },
+    });
+  }
+
+  // A pin: beam from the pinner through the pinned piece to the piece behind, plus a needle stuck in.
+  pinBeam(fromSq, pinnedSq, behindSq, { color, life = 2 }) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const a = this.center(fromSq), p = this.center(pinnedSq), c = this.center(behindSq);
+        const run = Math.min(1, age / 0.35), fade = Math.min(1, (life - age) / 0.5);
+        const ex = a.x + (c.x - a.x) * run, ey = a.y + (c.y - a.y) * run;
+        // beam with marching dashes
+        ctx.strokeStyle = color; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey);
+        glowStroke(ctx, a.s * 0.05 + 1, 0.55 * fade);
+        ctx.setLineDash([a.s * 0.18, a.s * 0.14]); ctx.lineDashOffset = -t * a.s * 1.6;
+        ctx.strokeStyle = '#ffffff';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey);
+        ctx.globalAlpha = 0.8 * fade; ctx.lineWidth = a.s * 0.035 + 1; ctx.stroke();
+        ctx.setLineDash([]);
+        if (run < 1) return;
+        // needle: drops in from above-right, then sticks with a small wobble
+        const jab = Math.min(1, (age - 0.35) / 0.18);
+        const wob = jab < 1 ? 0 : Math.sin((age - 0.53) * 26) * Math.exp(-(age - 0.53) * 5) * 0.25;
+        // stick it in across the beam, from whichever side points more upward
+        const beam = Math.atan2(c.y - a.y, c.x - a.x);
+        let side = beam - Math.PI / 2;
+        if (Math.sin(side) > 0) side += Math.PI;
+        const ang = side + wob;
+        const L = p.s * 0.95, tipX = p.x, tipY = p.y;
+        const off = (1 - jab) * p.s * 0.8;
+        const hx = tipX + Math.cos(ang) * (L + off), hy = tipY + Math.sin(ang) * (L + off);
+        const tx = tipX + Math.cos(ang) * off, ty = tipY + Math.sin(ang) * off;
+        ctx.strokeStyle = '#e8eefc';
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy);
+        glowStroke(ctx, p.s * 0.05 + 1, fade);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(hx, hy, p.s * 0.17, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.beginPath(); ctx.arc(hx - p.s * 0.04, hy - p.s * 0.04, p.s * 0.045, 0, Math.PI * 2); ctx.fill();
+        if (jab >= 1 && age < 0.75) {
+          ctx.globalCompositeOperation = 'lighter';
+          const k = 1 - (age - 0.53) / 0.22, d = p.s * 1.4 * (1.2 - k);
+          ctx.globalAlpha = Math.max(0, k);
+          ctx.drawImage(glowSprite(color), tipX - d / 2, tipY - d / 2, d, d);
+        }
+      },
+    });
+  }
+
+  // Skewer: a spear thrusts from the attacker through the front piece into the one behind.
+  spear(fromSq, frontSq, behindSq, { color, life = 1.9 }) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        const a = this.center(fromSq), c = this.center(behindSq);
+        const thrust = Math.min(1, age / 0.3), fade = Math.min(1, (life - age) / 0.5);
+        const e = 1 - Math.pow(1 - thrust, 4);
+        const ex = a.x + (c.x - a.x) * e, ey = a.y + (c.y - a.y) * e;
+        const ang = Math.atan2(c.y - a.y, c.x - a.x);
+        ctx.strokeStyle = color; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey);
+        glowStroke(ctx, a.s * 0.07 + 1, fade);
+        // spear head
+        const h = a.s * 0.42, w = a.s * 0.17;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(ex + Math.cos(ang) * h * 0.55, ey + Math.sin(ang) * h * 0.55);
+        ctx.lineTo(ex - Math.cos(ang) * h * 0.45 + Math.cos(ang + Math.PI / 2) * w, ey - Math.sin(ang) * h * 0.45 + Math.sin(ang + Math.PI / 2) * w);
+        ctx.lineTo(ex - Math.cos(ang) * h * 0.2, ey - Math.sin(ang) * h * 0.2);
+        ctx.lineTo(ex - Math.cos(ang) * h * 0.45 - Math.cos(ang + Math.PI / 2) * w, ey - Math.sin(ang) * h * 0.45 - Math.sin(ang + Math.PI / 2) * w);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+      },
+    });
+  }
+
+  // Discovered attack: a gate slides open on the vacated square, then a laser from the uncovered piece.
+  gate(square, color, life = 0.7) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        const { x, y, s } = this.center(square);
+        const k = Math.min(1, age / 0.35), fade = Math.min(1, (life - age) / 0.3);
+        const open = (1 - Math.pow(1 - k, 3)) * s * 0.55;
+        ctx.fillStyle = color; ctx.globalAlpha = 0.55 * fade;
+        ctx.fillRect(x - s / 2 - open, y - s / 2, s / 2, s);
+        ctx.fillRect(x + open, y - s / 2, s / 2, s);
+        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.9 * fade;
+        ctx.beginPath(); ctx.moveTo(x - open, y - s / 2); ctx.lineTo(x - open, y + s / 2); ctx.moveTo(x + open, y - s / 2); ctx.lineTo(x + open, y + s / 2);
+        glowStroke(ctx, 2, fade);
+      },
+    });
+  }
+
+  laser(fromSq, toSq, { color, life = 1.4, delay = 0, width = 0.08 }) {
+    let age = -delay;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        if (age < 0) return;
+        const a = this.center(fromSq), b = this.center(toSq);
+        const k = Math.min(1, age / 0.15), fade = Math.min(1, (life - age) / 0.4);
+        const ex = a.x + (b.x - a.x) * k, ey = a.y + (b.y - a.y) * k;
+        const flick = 0.85 + Math.sin(t * 60) * 0.15;
+        ctx.strokeStyle = color; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey);
+        glowStroke(ctx, a.s * width * flick + 1, fade);
+        ctx.strokeStyle = '#ffffff';
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey);
+        ctx.globalAlpha = 0.8 * fade; ctx.lineWidth = a.s * width * 0.3 + 1; ctx.stroke();
+        const d = a.s * 1.1;
+        ctx.globalAlpha = fade;
+        ctx.drawImage(glowSprite(color), ex - d / 2, ey - d / 2, d, d);
+      },
+    });
+  }
+
+  // Smothered mate: walls close in on the king's square.
+  squeeze(square, color, life = 1.2) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        const { x, y, s } = this.center(square);
+        const k = Math.min(1, age / 0.6), fade = Math.min(1, (life - age) / 0.4);
+        const half = s * (1.6 - 1.05 * (1 - Math.pow(1 - k, 3)));
+        ctx.strokeStyle = color;
+        ctx.beginPath(); ctx.rect(x - half, y - half, half * 2, half * 2);
+        glowStroke(ctx, 5, fade);
+      },
+    });
+  }
+
+  // Back-rank mate: a laser wall along the king's rank.
+  rankWall(square, color, life = 2.6) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const a = this.center('a' + square[1]), h = this.center('h' + square[1]);
+        const k = Math.min(1, age / 0.4), fade = Math.min(1, (life - age) / 0.6);
+        const mid = (a.x + h.x) / 2, half = ((h.x - a.x) / 2 + a.s / 2) * k;
+        for (const off of [-0.42, 0.42]) {
+          const yy = a.y + off * a.s;
+          ctx.strokeStyle = color;
+          ctx.beginPath(); ctx.moveTo(mid - half, yy); ctx.lineTo(mid + half, yy);
+          glowStroke(ctx, 4 + Math.sin(t * 20) * 1.5, fade);
+        }
+        ctx.fillStyle = color; ctx.globalAlpha = 0.18 * fade * (0.7 + Math.sin(t * 12) * 0.3);
+        ctx.fillRect(mid - half, a.y - a.s / 2, half * 2, a.s);
+      },
+    });
+  }
+
   edgeGlow(glow, life = 0.8, strength = 0.7) {
     let age = 0;
     this.add({
@@ -324,7 +562,19 @@ export class Effects {
           setTimeout(() => this.burst(b.x + b.size * (0.1 + 0.2 * i), b.y + b.size, { count: 50, speed: 900, angle: -Math.PI / 2, spread: 0.7, colors: [win.main, win.alt, '#ffffff'], gravity: 900, life: 2 }), 300 + i * 120);
         }
         this.edgeGlow(win.glow, 2.5, 1);
-        this.banner('CHECKMATE', win.main, 3.2);
+        if (ev.kind === 'smothered') {
+          this.squeeze(ev.square, '#c9d2e3');
+          setTimeout(() => {
+            const k = this.center(ev.square);
+            this.burst(k.x, k.y, { count: 70, speed: 160, colors: ['#9aa6bb', '#c9d2e3', '#6e7890'], gravity: -90, life: 1.8, size: 7 });
+          }, 450);
+          this.banner('SMOTHERED MATE!', win.main, 3.4);
+        } else if (ev.kind === 'backrank') {
+          this.rankWall(ev.square, '#ff3048');
+          this.banner('BACK-RANK MATE!', win.main, 3.4);
+        } else {
+          this.banner('CHECKMATE', win.main, 3.2);
+        }
         break;
       }
       case 'hill': {
@@ -338,6 +588,91 @@ export class Effects {
         for (const sq of ['d4', 'e4', 'd5', 'e5']) this.squareFlash(sq, 'rgba(255, 196, 80, ', 1.4);
         this.edgeGlow('rgba(255, 196, 80, ', 2.5, 1);
         this.banner('KING OF THE HILL', '#ffd36b', 3.2);
+        break;
+      }
+      case 'octopus': {
+        const ink = '#ff5fd2';
+        const c = this.center(ev.square);
+        ev.targets.forEach((sq, i) => {
+          this.tentacle(ev.square, sq, { color: ink, life: 2.4, delay: i * 0.08, width: 0.16 });
+          const t = this.center(sq);
+          for (let k = 0; k < 2; k++) this.ring(t.x, t.y, { color: ink, maxR: t.s * 0.55, life: 0.7, width: 5, delay: 0.4 + i * 0.08 + k * 0.5 });
+        });
+        // the other arms curl around in the air
+        const free = 8 - ev.targets.length;
+        for (let i = 0; i < free; i++) {
+          const a = (i / free) * Math.PI * 2 + Math.random() * 0.4;
+          this.tentacle(ev.square, { dx: Math.cos(a) * 1.1, dy: Math.sin(a) * 1.1 }, { color: '#b36bff', life: 2.2, delay: 0.05 * i, width: 0.11, curl: 1.8 });
+        }
+        this.burst(c.x, c.y, { count: 40, speed: 300, colors: [ink, '#b36bff'], gravity: -60, life: 1.1 });
+        this.edgeGlow('rgba(255, 95, 210, ', 1.6, 0.8);
+        this.shake = Math.max(this.shake, 0.25);
+        this.banner('OCTOPUS!', ink, 2.4);
+        break;
+      }
+      case 'fork': {
+        const col = '#ff9a3c';
+        ev.targets.forEach((sq, i) => {
+          this.prong(ev.square, sq, { color: col, life: 1.6, delay: i * 0.06 });
+          const t = this.center(sq);
+          for (let k = 0; k < 3; k++) this.ring(t.x, t.y, { color: k % 2 ? '#ffffff' : col, maxR: t.s * 0.6, life: 0.6, width: 5, delay: 0.2 + k * 0.28 });
+        });
+        const c = this.center(ev.square);
+        this.ring(c.x, c.y, { color: col, maxR: c.s * 0.9, life: 0.6, width: 6 });
+        this.burst(c.x, c.y, { count: 30, speed: 240, colors: [col, '#ffffff'], gravity: 0, life: 0.8 });
+        if (ev.royal) {
+          // crown sparkles rising off the king and queen
+          for (const sq of ev.targets) {
+            const t = this.center(sq);
+            this.burst(t.x, t.y - t.s * 0.3, { count: 26, speed: 200, angle: -Math.PI / 2, spread: 1.4, colors: ['#ffd36b', '#fff3c4', '#ffffff'], gravity: -120, life: 1.3, size: 4 });
+            this.ring(t.x, t.y, { color: '#ffd36b', maxR: t.s * 0.9, life: 0.9, width: 7, delay: 0.25 });
+          }
+          this.edgeGlow('rgba(255, 196, 80, ', 1.4, 0.8);
+          this.banner('ROYAL FORK!', '#ffd36b', 2.2);
+        } else {
+          this.banner('FORK!', col, 1.8);
+        }
+        break;
+      }
+      case 'pin': {
+        const col = { r: '#ffb347', q: '#c78bff' }[ev.pinner] || (ev.absolute ? '#5ee7ff' : '#7fb2ff');
+        this.pinBeam(ev.square, ev.pinned, ev.behind, { color: col, life: 2.1 });
+        const b = this.center(ev.behind), pn = this.center(ev.pinned);
+        this.ring(b.x, b.y, { color: col, maxR: b.s * 0.6, life: 0.8, width: 5, delay: 0.35 });
+        for (let k = 0; k < 2; k++) this.ring(pn.x, pn.y, { color: '#ffffff', maxR: pn.s * 0.55, life: 0.5, width: 4, delay: 0.55 + k * 0.35 });
+        this.squareFlash(ev.pinned, { r: 'rgba(255, 179, 71, ', q: 'rgba(199, 139, 255, ' }[ev.pinner] || 'rgba(94, 231, 255, ', 1.2);
+        this.banner(ev.absolute ? 'PINNED!' : 'PIN!', col, 1.8);
+        break;
+      }
+      case 'skewer': {
+        const col = '#ff4d6d';
+        this.spear(ev.square, ev.front, ev.behind, { color: col });
+        const f = this.center(ev.front), b = this.center(ev.behind);
+        this.ring(f.x, f.y, { color: '#ffffff', maxR: f.s * 0.7, life: 0.5, width: 6, delay: 0.18 });
+        this.ring(b.x, b.y, { color: col, maxR: b.s * 0.75, life: 0.7, width: 6, delay: 0.3 });
+        this.burst(b.x, b.y, { count: 30, speed: 260, colors: [col, '#ffffff'], gravity: 200, life: 0.8, delay: 0.3 });
+        this.shake = Math.max(this.shake, 0.2);
+        this.banner('SKEWER!', col, 1.9);
+        break;
+      }
+      case 'discovered': {
+        const col = ev.check ? '#ff3048' : '#45f0a0';
+        this.gate(ev.from, col);
+        this.laser(ev.square, ev.target, { color: col, life: 1.5, delay: 0.25 });
+        const t = this.center(ev.target);
+        this.ring(t.x, t.y, { color: col, maxR: t.s * 0.8, life: 0.7, width: 6, delay: 0.4 });
+        this.banner(ev.check ? 'DISCOVERED CHECK!' : 'DISCOVERED ATTACK!', col, 2);
+        break;
+      }
+      case 'doublecheck': {
+        const col = '#ff3048';
+        ev.attackers.forEach((sq, i) => this.laser(sq, ev.king, { color: col, life: 1.6, delay: i * 0.12, width: 0.1 }));
+        const k = this.center(ev.king);
+        for (let i = 0; i < 3; i++) this.ring(k.x, k.y, { color: i % 2 ? '#ffffff' : col, maxR: k.s * (1 + i * 0.35), life: 0.8, width: 8, delay: 0.25 + i * 0.12 });
+        this.burst(k.x, k.y, { count: 60, speed: 420, colors: [col, '#ffffff'], gravity: 0, life: 1 });
+        this.edgeGlow(PALETTE.red, 1.4, 1);
+        this.shake = Math.max(this.shake, 0.45);
+        this.banner('DOUBLE CHECK!', col, 2.2);
         break;
       }
       case 'stalemate':

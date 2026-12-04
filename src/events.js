@@ -1,6 +1,8 @@
 // Pure game logic: turns a Lichess stream update into visual events.
 // No DOM here, so it can be tested in Node.
 
+import { detectTactics, mateKind } from './tactics.js';
+
 const FILES = 'abcdefgh';
 
 // Parse the piece-placement part of a FEN into a map: square -> piece char.
@@ -35,15 +37,16 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
   const events = [{ type: 'move', from, to, color, piece: kind }];
 
   // Castling: king moves two files. Lichess sends e1g1 / e1c1 style moves.
-  // Lichess may also send king-takes-own-rook (e1h1 / e1a1).
+  // Lichess may also send king-takes-own-rook (e1h1 / e1a1), which is the only form in Chess960.
   const ontoOwnRook = before[to] && before[to].toLowerCase() === 'r' && isWhite(before[to]) === isWhite(mover);
-  if (kind === 'k' && (ontoOwnRook || Math.abs(FILES.indexOf(from[0]) - FILES.indexOf(to[0])) === 2)) {
+  const castled = kind === 'k' && (ontoOwnRook || Math.abs(FILES.indexOf(from[0]) - FILES.indexOf(to[0])) === 2);
+  if (castled) {
     const rank = from[1];
     const kingSide = FILES.indexOf(to[0]) > FILES.indexOf(from[0]);
     events.push({
       type: 'castle', color,
       kingFrom: from, kingTo: (kingSide ? 'g' : 'c') + rank,
-      rookFrom: (kingSide ? 'h' : 'a') + rank,
+      rookFrom: ontoOwnRook ? to : (kingSide ? 'h' : 'a') + rank,
       rookTo: (kingSide ? 'f' : 'd') + rank,
     });
   }
@@ -59,11 +62,15 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
 
   if (lm.length === 5) events.push({ type: 'promotion', square: to, color, piece: lm[4] });
 
-  // Check / mate / stalemate from the resulting position.
+  // Check / mate / stalemate from the resulting position. Castling rights are dropped: chess.js can't read
+  // Chess960 ones, and they don't matter for check or mate.
+  let mate = false;
   try {
-    const game = new Chess(fen);
+    const game = new Chess(withoutCastling(fen));
     if (game.isCheckmate()) {
-      events.push({ type: 'checkmate', square: kingSquare(fen, game.turn()), winner: color });
+      mate = true;
+      const ksq = kingSquare(fen, game.turn());
+      events.push({ type: 'checkmate', square: ksq, winner: color, kind: mateKind(boardFromFen(fen), ksq) });
     } else if (game.inCheck()) {
       events.push({ type: 'check', square: kingSquare(fen, game.turn()), color });
     } else if (game.isStalemate()) {
@@ -71,7 +78,17 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
     }
   } catch { /* bad FEN: skip check detection */ }
 
+  // Tactics made by the moved piece (octopus, fork, pin). Not after mate (that's the show) or castling.
+  if (!mate && !castled) {
+    try { events.push(...detectTactics(boardFromFen(fen), to, { before, from })); } catch { /* ignore */ }
+  }
   return events;
+}
+
+export function withoutCastling(fen) {
+  const parts = fen.split(' ');
+  if (parts.length > 2) parts[2] = '-';
+  return parts.join(' ');
 }
 
 export function kingSquare(fen, color) {

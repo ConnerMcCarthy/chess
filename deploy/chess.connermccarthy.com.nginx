@@ -52,6 +52,22 @@ server {
   }
 
   # ----- Overlay: always revalidate so OBS picks up new versions -----
+  # Status relay for the "what I'm doing" overlay (server/status-relay.mjs, PM2 chess-status).
+  location ^~ /status/api/ {
+    proxy_pass http://127.0.0.1:3008;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_buffering off;              # Server-Sent Events
+    proxy_cache off;
+    proxy_read_timeout 1h;
+    client_max_body_size 4k;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+  }
+
   location = /overlay {
     return 301 /overlay/;
   }

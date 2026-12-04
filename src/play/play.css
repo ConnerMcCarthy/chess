@@ -17,19 +17,24 @@ button.big { font-size: 18px; padding: 12px 22px; }
 input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
 
 /* ---------- header ---------- */
-.topbar { display: flex; align-items: center; gap: 18px; padding: 10px 18px; border-bottom: 1px solid #1a2233; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 18px; border-bottom: 1px solid #1a2233; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; }
 .brand .mark { color: var(--accent); }
 nav { display: flex; gap: 14px; flex: 1; }
 nav a { color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); }
-.sound-menu { margin-left: auto; position: relative; }
+.sound-menu { position: relative; }
+.stream-menu { margin-left: auto; }
+.stream-panel { width: 300px; }
+.stream-panel input[readonly] { width: 100%; font-size: 12px; }
+.stream-panel .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .sound-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 250px; display: grid; gap: 10px;
   padding: 14px; border-radius: 12px; background: #141b29; border: 1px solid var(--line); box-shadow: 0 12px 30px #0008; }
 .sound-panel label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .sound-panel select, .sound-panel input[type=range] { width: 100%; }
 .sound-panel .btns { justify-content: flex-start; }
 .sound-panel .fine { margin: 0; font-size: 11px; }
+.sound-panel[hidden] { display: none; }
 #user-slot { display: flex; gap: 10px; align-items: center; }
 .me { color: var(--muted); }
 .me b { color: #ffb86b; }
@@ -53,7 +58,13 @@ a.card:hover { border-color: var(--accent); }
 .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--line); color: var(--accent); margin-bottom: 8px; }
 
 /* ---------- home ---------- */
-.home { max-width: 760px; margin: 0 auto; display: grid; gap: 16px; }
+.home { display: grid; row-gap: 16px; }
+/* Home lines up exactly with the board on the game and watch screens (same width math, same empty sidebar
+   column), so an OBS crop of the board also frames the home page. Keep in sync with .game below. */
+.home { column-gap: 14px; justify-content: center; align-items: start;
+  --board: min(100%, calc((100vh - 100px) / 1.27));
+  grid-template-columns: var(--board); }
+.home > * { grid-column: 1; min-width: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
 .panel.highlight { border-color: var(--accent); }
 .panel h2 { margin: 0 0 12px; font-size: 17px; }
@@ -96,7 +107,7 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
   --board: min(100%, calc((100vh - 100px) / 1.27));
   grid-template-columns: var(--board); }
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .game { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
+  .game, .home { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
   .side { align-self: stretch; grid-template-rows: auto auto 1fr;
     /* Push only the sidebar right (200px gap in total) without moving the board.
        Narrow windows get less shift so the sidebar never leaves the screen. */
@@ -156,3 +167,29 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 /* Effects canvas: same engine as the overlay, over the whole page. */
 #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
 #watch-search input { flex: 1 1 260px; min-width: 0; }
+
+[hidden] { display: none !important; }
+
+/* ---------- analysis board ---------- */
+.an-evalbar { padding: 1cqw 2cqw; gap: 2cqw; }
+.an-bar { position: relative; flex: 1; height: 2.6cqw; min-height: 10px; border-radius: 99px; background: #f2f2f2; overflow: hidden; }
+.an-fill { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; background: #2a2f3a; transition: width 0.4s ease; }
+.an-score { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: max(13px, 3.2cqw); color: var(--text); white-space: nowrap; }
+.an-turn .an-variant { font-size: max(12px, 2.8cqw); }
+/* the game screen's sidebar rows (auto auto 1fr) don't fit this panel: stack everything from the top */
+.side.an-side { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 90px); padding-right: 4px; }
+.an-side > * { min-width: 0; }
+.an-side .status-line .info { text-transform: none; }
+.an-fen input { flex: 1 1 200px; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.an-engine { display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.an-engine-head { display: flex; gap: 10px; align-items: center; }
+.an-engine-status { font-size: 12px; }
+.an-line { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.an-line:hover { background: #1f2838; }
+.an-line b { display: inline-block; min-width: 6ch; color: #fff; }
+.an-moves span[data-go] { cursor: pointer; border-radius: 4px; padding: 0 3px; }
+.an-moves span[data-go]:hover { background: #1f2838; }
+.an-moves span.cur { background: #2b5fb8; color: #fff; }
+.an-presets summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.an-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.an-preset-grid button { text-align: left; }

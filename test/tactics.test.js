@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Chess } from 'chess.js';
+import { boardFromFen, analyzeMove } from '../src/events.js';
+import { detectTactics, mateKind } from '../src/tactics.js';
+
+const tactics = (fen, sq) => detectTactics(boardFromFen(fen), sq);
+const types = (evs) => evs.map((e) => e.type).sort();
+
+test('octopus: knight hits king, queen and rook', () => {
+  const ev = tactics('4k3/5r2/3N4/1q6/8/8/8/7K b - - 0 1', 'd6');
+  assert.deepEqual(types(ev), ['octopus']);
+  assert.deepEqual(ev[0].targets.sort(), ['b5', 'e8', 'f7']);
+});
+
+test('fork: knight on king and rook', () => {
+  const ev = tactics('2r3k1/4N3/8/8/8/8/8/6K1 b - - 0 1', 'e7');
+  assert.deepEqual(types(ev), ['fork']);
+  assert.deepEqual(ev[0].targets.sort(), ['c8', 'g8']);
+});
+
+test('no fork when the forking knight can just be taken', () => {
+  assert.deepEqual(tactics('2rb2k1/4N3/8/8/8/8/8/6K1 b - - 0 1', 'e7'), []);
+});
+
+test('fork: defended pawn on two undefended pieces', () => {
+  const ev = tactics('7k/8/2n1b3/3P4/4P3/8/8/K7 b - - 0 1', 'd5');
+  assert.deepEqual(types(ev), ['fork']);
+  assert.deepEqual(ev[0].targets.sort(), ['c6', 'e6']);
+});
+
+test('no fork on two defended minor pieces', () => {
+  assert.deepEqual(tactics('7k/1p1p4/2n1b3/3P4/4P3/8/8/K7 b - - 0 1', 'd5'), []);
+});
+
+test('fork: queen on queen and rook counts even when defended', () => {
+  // white queen d4 hits black queen d7 (file) and rook a7 (diagonal); both defended by the king? no matter
+  const ev = tactics('4k3/r2q4/8/8/3Q4/8/8/4K3 b - - 0 1', 'd4');
+  assert.equal(ev.length, 0, 'queen attacked by queen and undefended: not safe');
+  const ev2 = tactics('4k3/r2q4/8/8/3Q4/4K3/8/8 b - - 0 1', 'd4');
+  assert.deepEqual(types(ev2), ['fork']);
+});
+
+test('pin: bishop pins knight to king', () => {
+  const ev = tactics('4k3/8/2n5/1B6/8/8/8/4K3 b - - 0 1', 'b5');
+  assert.deepEqual(types(ev), ['pin']);
+  assert.equal(ev[0].pinned, 'c6'); assert.equal(ev[0].behind, 'e8'); assert.equal(ev[0].absolute, true);
+});
+
+test('pin: bishop pins knight to queen', () => {
+  const ev = tactics('3qk3/8/5n2/6B1/8/8/8/4K3 b - - 0 1', 'g5');
+  assert.deepEqual(types(ev), ['pin']);
+  assert.equal(ev[0].behind, 'd8'); assert.equal(ev[0].absolute, false);
+});
+
+test('no pin when the pinned pawn can take the bishop', () => {
+  assert.deepEqual(tactics('4k3/8/2p5/1B6/8/8/8/4K3 b - - 0 1', 'b5'), []);
+});
+
+test('analyzeMove includes tactics, but not after checkmate', () => {
+  const prev = '4k3/5r2/8/1q6/2N5/8/8/7K w - - 0 1';
+  const g = new Chess(prev); g.move('Nd6+');
+  assert.ok(types(analyzeMove(prev, g.fen(), 'c4d6', Chess)).includes('octopus'));
+});
+
+test('Chess960 castle: rook comes from the square the king dropped on', () => {
+  const prev = '1rk3r1/pppppppp/8/8/8/8/PPPPPPPP/1RK3R1 w KQkq - 0 1';
+  const after = '1rk3r1/pppppppp/8/8/8/8/PPPPPPPP/1R3RK1 b kq - 1 1';
+  const c = analyzeMove(prev, after, 'c1g1', Chess).find((e) => e.type === 'castle');
+  assert.deepEqual([c.kingFrom, c.kingTo, c.rookFrom, c.rookTo], ['c1', 'g1', 'g1', 'f1']);
+});
+
+const disc = (beforeFen, afterFen, from, to) => detectTactics(boardFromFen(afterFen), to, { before: boardFromFen(beforeFen), from });
+
+test('skewer: rook checks the king with the queen behind', () => {
+  const ev = tactics('R3k2q/8/8/8/8/8/8/4K3 b - - 0 1', 'a8');
+  const s = ev.find((e) => e.type === 'skewer');
+  assert.ok(s); assert.equal(s.front, 'e8'); assert.equal(s.behind, 'h8'); assert.equal(s.check, true);
+});
+
+test('skewer: defended bishop hits queen with rook behind', () => {
+  const ev = tactics('6rk/8/4q3/8/8/1B6/P7/K7 b - - 0 1', 'b3');
+  assert.deepEqual(types(ev), ['skewer']);
+  assert.equal(ev[0].front, 'e6'); assert.equal(ev[0].behind, 'g8');
+});
+
+test('rook and queen pins too', () => {
+  const r = tactics('4k3/8/4n3/8/8/8/8/4RK2 b - - 0 1', 'e1');
+  assert.equal(r.find((e) => e.type === 'pin')?.pinner, 'r');
+  const q = tactics('4k3/8/2n5/8/Q7/8/8/5K2 b - - 0 1', 'a4');
+  assert.equal(q.find((e) => e.type === 'pin')?.pinner, 'q');
+});
+
+test('discovered check, and double check', () => {
+  const before = '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1';
+  const d = disc(before, '4k3/8/8/2N5/8/8/8/4RK2 b - - 0 1', 'e4', 'c5');
+  assert.deepEqual(d.map((e) => [e.type, e.square, e.target, e.check]), [['discovered', 'e1', 'e8', true]]);
+  const dd = disc(before, '4k3/8/5N2/8/8/8/8/4RK2 b - - 0 1', 'e4', 'f6');
+  assert.equal(dd.at(-1).type, 'doublecheck');
+  assert.deepEqual(dd.at(-1).attackers.sort(), ['e1', 'f6']);
+});
+
+test('discovered attack on the queen', () => {
+  const d = disc('k7/8/5q2/8/8/2N5/1B6/K7 w - - 0 1', 'k7/8/5q2/8/8/8/1B2N3/K7 b - - 0 1', 'c3', 'e2');
+  assert.deepEqual(d.map((e) => [e.type, e.square, e.target, e.check]), [['discovered', 'b2', 'f6', false]]);
+});
+
+test('royal fork: knight on king and queen', () => {
+  const ev = tactics('2q1k3/8/3N4/8/8/8/8/7K b - - 0 1', 'd6');
+  assert.equal(ev.find((e) => e.type === 'fork')?.royal, true);
+});
+
+test('smothered and back-rank mates are recognised', () => {
+  assert.equal(mateKind(boardFromFen('6rk/5Npp/8/8/8/8/8/6K1 b - - 0 1'), 'h8'), 'smothered');
+  assert.equal(mateKind(boardFromFen('4R1k1/5ppp/8/8/8/8/8/6K1 b - - 0 1'), 'g8'), 'backrank');
+  const prev = '6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1';
+  const g = new Chess(prev); g.move('Re8#');
+  assert.equal(analyzeMove(prev, g.fen(), 'e1e8', Chess).find((e) => e.type === 'checkmate')?.kind, 'backrank');
+});

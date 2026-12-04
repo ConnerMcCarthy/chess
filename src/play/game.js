@@ -1,6 +1,17 @@
 // One live game: streams state from Lichess, renders board/clocks/moves, sends moves, fires effects.
 import { Chess } from 'chess.js';
 import { analyzeMove } from '../events.js';
+import { Chess960 } from '../chess960.js';
+
+// Tabs of this site tell each other which game they're following (see GameView.connect).
+const TAB = Math.random().toString(36).slice(2);
+const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('chess-game') : { postMessage() {}, addEventListener() {} };
+const views = new Set();
+tabs.addEventListener('message', (e) => {
+  const m = e.data;
+  if (m?.type !== 'own' || m.tab === TAB) return;
+  for (const v of views) if (v.id === m.id && v.abort && !v.elsewhere) v.stepAside();
+});
 import { Board } from './board.js';
 
 const END_TEXT = {
@@ -23,6 +34,7 @@ const fmtClock = (ms) => {
 export class GameView {
   constructor(root, { api, me, fx, onExit, onRematch }) {
     this.root = root;
+    views.add(this);
     this.api = api;
     this.me = me;                // { id, username }
     this.fx = fx;
@@ -37,7 +49,7 @@ export class GameView {
     this.close();
     this.id = id;
     this.full = null;
-    this.chess = new Chess();
+    this.chess = new Chess();   // replaced once the game's variant and start position are known
     this.moves = [];             // moves shown on the board (may include our optimistic move)
     this.status = 'started';
     this.winner = null;
@@ -52,29 +64,72 @@ export class GameView {
     this.fx.getBoard = () => this.board.rect();
     this.root.addEventListener('click', this.onClick = (e) => this.clickAction(e));
     this.tick = setInterval(() => this.renderClocks(), 100);
+    this.retryMs = 1000;
+    this.connect();
+  }
 
+  // Open (or reopen) the game stream without touching the screen.
+  // Lichess allows one stream per game per browser: opening a second one closes the first. So when another
+  // tab or window of this site opens the same game, this one steps aside instead of fighting over it.
+  async connect() {
+    const id = this.id;
+    clearTimeout(this.retry);
+    this.elsewhere = false;
+    tabs.postMessage({ type: 'own', id, tab: TAB });
     const ctl = (this.abort = new AbortController());
+    const started = Date.now();
     try {
-      await this.api.stream(`/api/board/game/stream/${encodeURIComponent(id)}`, (m) => this.onMsg(m), { signal: ctl.signal });
+      await this.api.stream(`/api/board/game/stream/${encodeURIComponent(id)}`, (m) => { this.reconnecting = false; this.onMsg(m); }, { signal: ctl.signal });
     } catch (e) {
-      if (e.name === 'AbortError') return;
+      if (e.name === 'AbortError' || this.abort !== ctl) return;
+      if (this.full && this.status === 'started' && !(e.status >= 400 && e.status < 500)) {
+        this.scheduleReconnect(ctl, started);   // network hiccup during a game: keep trying
+        return;
+      }
       this.error = e.status === 404 || e.status === 400
         ? 'Lichess won\'t stream this game here. It may have ended, or it may be a lobby blitz/bullet game (the API only allows rapid and slower, or challenges).'
         : `Lost connection to the game: ${e.message}`;
       this.renderPanel();
       return;
     }
-    // Stream closed by Lichess: normally the game ended. If not, reconnect.
-    if (this.abort === ctl && this.status === 'started') setTimeout(() => this.abort === ctl && this.open(id), 1500);
+    // Stream closed by Lichess: normally the game ended. If not, reconnect quietly (the board stays).
+    if (this.abort === ctl && this.status === 'started' && !this.elsewhere) this.scheduleReconnect(ctl, started);
+  }
+
+  scheduleReconnect(ctl, started) {
+    // Back off if the stream keeps closing right away; reset once a connection lasted a while.
+    this.retryMs = Date.now() - started > 15000 ? 1000 : Math.min(15000, (this.retryMs || 1000) * 2);
+    this.reconnecting = true;
+    this.renderPanel();
+    this.retry = setTimeout(() => this.abort === ctl && !this.elsewhere && this.connect(), this.retryMs);
+  }
+
+  // Another tab took this game over.
+  stepAside() {
+    this.elsewhere = true;
+    this.reconnecting = false;
+    clearTimeout(this.retry);
+    this.abort?.abort();
+    this.renderPanel();
   }
 
   close() {
     this.abort?.abort();
     this.abort = null;
+    clearTimeout(this.retry);
+    this.elsewhere = false;
+    this.reconnecting = false;
     clearInterval(this.tick);
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     this.fx.lowTime = 0;
     this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 });
+  }
+
+  get is960() { return this.full?.variant?.key === 'chess960'; }
+
+  // Chess960 needs its own castling rules (src/chess960.js); everything else is plain chess.js.
+  newPosition() {
+    return this.is960 ? new Chess960(Chess, this.initialFen) : new Chess(this.initialFen);
   }
 
   get isHill() { return this.full?.variant?.key === 'kingOfTheHill'; }
@@ -89,9 +144,10 @@ export class GameView {
   // ---------- incoming ----------
   onMsg(m) {
     if (m.type === 'gameFull') {
+      const reconnect = !!this.full;   // after a reconnect: play any missed moves (with effects) and notice a game end
       this.full = m;
       this.initialFen = !m.initialFen || m.initialFen === 'startpos' ? undefined : m.initialFen;
-      this.applyState(m.state, true);
+      this.applyState(m.state, !reconnect);
     } else if (m.type === 'gameState') {
       this.applyState(m, false);
     } else if (m.type === 'opponentGone') {
@@ -121,7 +177,7 @@ export class GameView {
   }
 
   rebuild(moves) {
-    this.chess = new Chess(this.initialFen);
+    this.chess = this.newPosition();
     this.moves = [];
     for (const uci of moves) if (!this.playMove(uci, false)) break;
   }
@@ -131,7 +187,9 @@ export class GameView {
     const before = this.chess.fen();
     let from = uci.slice(0, 2), to = uci.slice(2, 4);
     const piece = this.chess.get(from), target = this.chess.get(to);
-    if (piece?.type === 'k' && target?.type === 'r' && target.color === piece.color) to = (to[0] > from[0] ? 'g' : 'c') + from[1];
+    // Standard chess: Lichess may send castling as king-takes-rook (e1h1); chess.js wants e1g1.
+    // Chess960 keeps king-takes-rook: that's how Chess960 here (and Lichess) spells castling.
+    if (!this.is960 && piece?.type === 'k' && target?.type === 'r' && target.color === piece.color) to = (to[0] > from[0] ? 'g' : 'c') + from[1];
     let m;
     try { m = this.chess.move({ from, to, promotion: uci[4] }); } catch { return false; }
     this.moves.push(uci);
@@ -171,6 +229,7 @@ export class GameView {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
+    if (act === 'here') { this.error = ''; this.connect(); this.renderPanel(); return; }
     const run = async (fn) => {
       try { await fn(); this.error = ''; } catch (err) { this.error = err.message; }
       this.renderPanel();
@@ -220,6 +279,7 @@ export class GameView {
       ['Date', date], ['White', name(f.white)], ['Black', name(f.black)], ['Result', result],
       ['Variant', f.variant?.name || 'Standard'],
     ];
+    if (this.initialFen) tags.push(['SetUp', '1'], ['FEN', this.initialFen]);
     if (f.clock) tags.push(['TimeControl', `${f.clock.initial / 1000}+${f.clock.increment / 1000}`]);
     const hist = this.chess.history();
     const body = hist.map((m, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${m}` : m)).join(' ');
@@ -294,7 +354,8 @@ export class GameView {
     const started = this.status === 'started';
     const my = this.myColor;
     let status;
-    if (!this.full) status = 'Connecting…';
+    if (this.elsewhere) status = 'Open in another tab or window';
+    else if (!this.full) status = 'Connecting…';
     else if (started) {
       const turn = this.chess.turn() === 'w' ? 'white' : 'black';
       status = my ? (turn === my ? 'Your move' : 'Waiting for opponent') : `${turn === 'white' ? 'White' : 'Black'} to move`;
@@ -306,7 +367,7 @@ export class GameView {
     }
     const variantName = this.full?.variant?.key && this.full.variant.key !== 'standard' ? `${esc(this.full.variant.name)} · ` : '';
     const info = this.full ? `${variantName}${esc(this.full.speed || '')} ${this.full.clock ? `${this.full.clock.initial / 60000}+${this.full.clock.increment / 1000}` : ''} ${this.full.rated ? '· rated' : '· casual'}` : '';
-    this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div><div class="info">${info}</div>${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}`;
+    this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div><div class="info">${info}</div>${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}${this.reconnecting && !this.elsewhere ? '<div class="info">Reconnecting to Lichess…</div>' : ''}${this.elsewhere ? '<div class="info">Lichess only lets one tab follow a game, so this one paused. <button data-act="here" class="primary small">Play here</button></div>' : ''}`;
 
     const btn = (act, label, cls = '') => `<button data-act="${act}" class="${cls}">${label}</button>`;
     const a = [];

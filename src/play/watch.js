@@ -3,7 +3,7 @@
 //   tv:<channel>  /api/tv/{channel}/feed  live; follows the channel to its next game automatically
 //   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
 import { Chess } from 'chess.js';
-import { analyzeMove, boardFromFen } from '../events.js';
+import { analyzeMove, boardFromFen, withoutCastling } from '../events.js';
 import { Board } from './board.js';
 import { HOST, readNdjson } from './lichess.js';
 
@@ -20,7 +20,7 @@ const END = { mate: 'Checkmate', resign: 'Resignation', stalemate: 'Stalemate', 
 // chess.js can't load every variant position (e.g. Chess960 castling rights). Fall back to a
 // minimal read-only stand-in built straight from the FEN so the board still renders.
 function positionFrom(fen) {
-  try { return new Chess(fen); } catch { /* fall through */ }
+  try { return new Chess(withoutCastling(fen)); } catch { /* fall through */ }   // display only; 960 rights would confuse chess.js
   const placement = boardFromFen(fen);
   const turn = fen.split(' ')[1] || 'w';
   const rows = [];
@@ -73,6 +73,7 @@ export class WatchView {
     this.lastMove = null;
     this.players = { white: {}, black: {} };
     this.clock = null;           // { wc, bc (seconds), at }
+    this.tc = null;              // { limit, increment } in seconds, when Lichess says
     this.status = 'started';
     this.winner = null;
     this.variant = this.source.tv === 'kingOfTheHill' ? 'kingOfTheHill' : 'standard';
@@ -136,6 +137,7 @@ export class WatchView {
         this.players[c] = { name: p.user?.name || (p.aiLevel ? `Lichess AI level ${p.aiLevel}` : '?'), title: p.user?.title, rating: p.rating };
       }
       if (m.variant?.key) this.variant = m.variant.key;
+      if (m.clock) this.tc = { limit: m.clock.initial, increment: m.clock.increment };
       // Searched for a player: put them at the bottom.
       const u = this.source.user?.toLowerCase();
       if (u && !this.source.color) this.baseOrientation = m.players.black?.user?.id === u ? 'black' : 'white';

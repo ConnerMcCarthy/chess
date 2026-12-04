@@ -321,6 +321,9 @@ addEventListener('keydown', (e) => {
       5: { type: 'castle', color: 'w', kingFrom: 'e1', kingTo: 'g1', rookFrom: 'h1', rookTo: 'f1' },
       6: { type: 'promotion', square: 'a8', color: 'w', piece: 'q' },
       7: { type: 'gameover', winner: 'w', text: 'VICTORY' },
+      9: { type: 'fork', square: 'e7', targets: ['g8', 'c8'], color: 'w', piece: 'n' },
+      0: { type: 'octopus', square: 'd6', targets: ['e8', 'b7', 'f7', 'b5'], color: 'w' },
+      p: { type: 'pin', square: 'b5', pinned: 'c6', behind: 'e8', color: 'w', absolute: true },
     };
     if (tests[k]) fx.play(tests[k]);
     if (k === '8') fx.lowTime = fx.lowTime ? 0 : 1;

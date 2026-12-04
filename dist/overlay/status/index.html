@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Chess status overlay</title>
+<!--
+  OBS browser source: shows what you're doing on chess.connermccarthy.com.
+  Get your link from the site's "📡 Stream" menu. Options after the key, in the # part:
+    align=left|center|right   (default center)
+    vs=1                      add "vs <opponent>" while playing
+    demo=1                    cycle sample statuses (for positioning in OBS; no key needed)
+  Size the source like a banner, e.g. 1000 x 120. The text fits itself to the source.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body { display: flex; align-items: center; justify-content: center; font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; }
+  body.left { justify-content: flex-start; }
+  body.right { justify-content: flex-end; }
+  #pill {
+    display: inline-flex; align-items: center; gap: 0.5em; white-space: nowrap;
+    padding: 0.32em 0.7em 0.32em 0.42em; border-radius: 0.6em;
+    background: rgba(12, 16, 26, 0.82); color: #f2f5fb;
+    box-shadow: 0 0.15em 0.6em rgba(0, 0, 0, 0.45), inset 0 0 0 0.05em rgba(255, 255, 255, 0.08);
+    font-weight: 600; letter-spacing: 0.01em;
+    transition: opacity 0.35s ease, transform 0.35s cubic-bezier(.2, .9, .3, 1.2);
+  }
+  body.left #pill { margin-left: 0.15em; }
+  body.right #pill { margin-right: 0.15em; }
+  #pill.out { opacity: 0; transform: translateY(0.5em) scale(0.96); }
+  #chip {
+    font-size: 0.52em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 0.38em 0.6em; border-radius: 0.45em; background: #2bd4ff; color: #04131c;
+  }
+  #chip.watching { background: #ffb86b; color: #231303; }
+  #chip.seeking { background: #9d8cff; color: #0d0826; }
+  #text b { color: #ffffff; font-weight: 800; }
+  #text .tc { color: #9fb3d1; font-weight: 700; margin-left: 0.3em; }
+  #text .vs { color: #9fb3d1; font-weight: 500; }
+  #msg { position: fixed; left: 8px; bottom: 8px; color: #fff; font: 14px system-ui, sans-serif; background: #a00c; padding: 4px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="pill" class="out"><span id="chip"></span><span id="text"></span></div>
+<div id="msg" hidden></div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  for (const [k, v] of new URLSearchParams(location.hash.slice(1))) params.set(k, v);
+  const key = params.get('key');
+  const showVs = params.get('vs') === '1';
+  const align = params.get('align');
+  if (align === 'left' || align === 'right') document.body.classList.add(align);
+
+  const pill = document.getElementById('pill'), chip = document.getElementById('chip'), text = document.getElementById('text');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const tc = (t) => (t ? `<span class="tc">${esc(t)}</span>` : '');
+
+  function render(s) {
+    if (!s || s.state === 'idle') return null;
+    if (s.state === 'playing') {
+      const vs = showVs && s.opponent ? ` <span class="vs">vs</span> ${esc(s.opponent)}` : '';
+      return { chip: 'Playing', cls: 'playing', html: `<b>${esc(s.variant || 'Chess')}</b>${tc(s.tc)}${vs}` };
+    }
+    if (s.state === 'watching') {
+      if (s.tv) return { chip: 'Watching', cls: 'watching', html: `<b>${esc(s.what)}</b>` };
+      const extra = s.variant && s.variant !== 'Chess' ? ` · ${esc(s.variant)}` : '';
+      return { chip: 'Watching', cls: 'watching', html: `<b>${esc(s.what || 'a live game')}</b>${extra}${tc(s.tc)}` };
+    }
+    if (s.state === 'seeking') return { chip: 'Looking for', cls: 'seeking', html: `<b>${esc(s.variant || 'Chess')}</b>${tc(s.tc)}` };
+    return null;
+  }
+
+  // Make the text as big as the source allows: height first, then shrink to fit the width.
+  function fit() {
+    let size = innerHeight * 0.42;
+    pill.style.fontSize = size + 'px';
+    const max = innerWidth * 0.97;
+    for (let i = 0; i < 30 && pill.scrollWidth > max; i++) { size *= 0.94; pill.style.fontSize = size + 'px'; }
+  }
+  addEventListener('resize', fit);
+
+  let shown = '', swap = null;
+  function show(s) {
+    const r = render(s);
+    const sig = r ? r.chip + r.html : '';
+    if (sig === shown) return;
+    shown = sig;
+    clearTimeout(swap);
+    const apply = () => {
+      if (!r) return;
+      chip.textContent = r.chip; chip.className = r.cls; text.innerHTML = r.html;
+      fit();
+      requestAnimationFrame(() => pill.classList.remove('out'));
+    };
+    if (pill.classList.contains('out')) apply();
+    else { pill.classList.add('out'); swap = setTimeout(apply, 350); }
+  }
+
+  if (params.get('demo') === '1') {
+    const demo = [
+      { state: 'playing', variant: 'King of the Hill', tc: '10+30', opponent: 'Opponent' },
+      { state: 'playing', variant: 'Chess', tc: '30+5', opponent: 'Lichess AI level 5' },
+      { state: 'watching', what: 'King of the Hill', tv: true },
+      { state: 'watching', what: 'DrNykterstein', variant: 'Chess', tc: '3+0' },
+      { state: 'seeking', variant: 'Chess', tc: '15+10' },
+    ];
+    let i = 0;
+    show(demo[0]);
+    setInterval(() => show(demo[++i % demo.length]), 3000);
+    return;
+  }
+
+  const msg = document.getElementById('msg');
+  if (!key) { msg.hidden = false; msg.textContent = 'No key: copy this overlay link from the site’s “📡 Stream” menu.'; return; }
+  const es = new EventSource(`/status/api/${encodeURIComponent(key)}/events`);
+  es.onmessage = (e) => { msg.hidden = true; try { show(JSON.parse(e.data)); } catch (err) { /* ignore */ } };
+  // EventSource reconnects by itself; keep showing the last status meanwhile.
+})();
+</script>
+</body>
+</html>

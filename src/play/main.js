@@ -3,15 +3,18 @@ import { Lichess } from './lichess.js';
 import { getToken, login, logout, handleRedirect } from './auth.js';
 import { GameView } from './game.js';
 import { WatchView, TV_NAMES } from './watch.js';
+import { AnalysisView } from './analysis.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
+import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
 
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Same effects engine as the OBS overlay, drawn over the whole page.
-const fx = new Effects($('#fx'), () => ({ x: -9999, y: -9999, size: 1 }), () => game?.orientation || 'white');
+// Effects follow whichever board is on screen (game, watched game or analysis), including when it's flipped.
+const fx = new Effects($('#fx'), () => ({ x: -9999, y: -9999, size: 1 }), () => (game || watch || analysis)?.orientation || 'white');
 fx.bannerOverBoard = true;
 withMoveSounds(fx);   // piece move sounds (effects themselves stay silent for now)
 
@@ -28,18 +31,101 @@ const showSound = () => {
 showSound();
 const openSound = (open) => { soundPanel.hidden = !open; soundBtn.setAttribute('aria-expanded', String(open)); };
 soundBtn.addEventListener('click', () => openSound(soundPanel.hidden));
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.sound-menu')) openSound(false); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openSound(false); });
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.sound-menu:not(.stream-menu)')) openSound(false);
+  if (!e.target.closest('.stream-menu')) openStream(false);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openSound(false); openStream(false); } });
 soundSet.addEventListener('change', () => { sound.set = soundSet.value; saveSound(); showSound(); preview('move'); });
 soundVol.addEventListener('input', () => { sound.volume = soundVol.value / 100; saveSound(); });
 soundVol.addEventListener('change', () => preview('move'));
 soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-preview]'); if (b) preview(b.dataset.preview); });
 
+// ---------- status overlay ("what I'm doing") ----------
+const streamBtn = $('#stream-toggle'), streamPanel = $('#stream-panel');
+const streamOpts = JSON.parse(localStorage.getItem('chess-status-opts') || '{}');
+function streamUrl() {
+  const extra = [streamOpts.align && streamOpts.align !== 'center' ? `align=${streamOpts.align}` : '', streamOpts.vs ? 'vs=1' : ''].filter(Boolean);
+  return overlayUrl() + (extra.length ? '&' + extra.join('&') : '');
+}
+function renderStream() {
+  const on = !!statusKey();
+  streamBtn.textContent = on ? '📡 Stream · on' : '📡 Stream';
+  streamPanel.innerHTML = on ? `
+    <b>Status overlay</b>
+    <p class="fine">Shows what you're doing here ("Playing King of the Hill 10+30", "Watching Blitz", ...). Add this link in OBS as a <b>Browser source</b>, about 1000 × 120.</p>
+    <input id="stream-url" readonly value="${esc(streamUrl())}">
+    <div class="row2">
+      <button class="primary small" data-stream="copy">Copy link</button>
+      <label>Align <select data-stream="align">${['left', 'center', 'right'].map((a) => `<option ${a === (streamOpts.align || 'center') ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      <label><input type="checkbox" data-stream="vs" ${streamOpts.vs ? 'checked' : ''}> Opponent</label>
+    </div>
+    <p class="fine">The link is private: anyone with it can see your status. It hides itself when you're not playing or watching, or when this site is closed.</p>
+    <div class="row2"><button class="ghost small" data-stream="new">New link</button><button class="ghost small" data-stream="off">Turn off</button></div>`
+  : `
+    <b>Status overlay</b>
+    <p class="fine">Show what you're doing on this site in OBS: "Playing Chess 30+5", "Watching King of the Hill", "Looking for a game"...</p>
+    <button class="primary small" data-stream="on">Turn on</button>`;
+}
+const openStream = (open) => { if (open) renderStream(); streamPanel.hidden = !open; streamBtn.setAttribute('aria-expanded', String(open)); };
+streamBtn.addEventListener('click', () => openStream(streamPanel.hidden));
+renderStream();
+streamPanel.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-stream]');
+  if (!b) return;
+  const act = b.dataset.stream;
+  if (act === 'on') { enableStatus(); tickStatus(); }
+  if (act === 'off') disableStatus();
+  if (act === 'new') { if (!confirm('Make a new link? The old one stops working, so you\'ll need to paste the new one into OBS.')) return; disableStatus(); enableStatus(); tickStatus(); }
+  if (act === 'copy') {
+    try { await navigator.clipboard.writeText(streamUrl()); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy link'), 1500); }
+    catch { $('#stream-url').select(); }
+    return;
+  }
+  renderStream();
+});
+streamPanel.addEventListener('change', (e) => {
+  const k = e.target.dataset.stream;
+  if (k === 'align') streamOpts.align = e.target.value;
+  else if (k === 'vs') streamOpts.vs = e.target.checked;
+  else return;
+  localStorage.setItem('chess-status-opts', JSON.stringify(streamOpts));
+  $('#stream-url').value = streamUrl();
+});
+
+// What are we doing right now?
+function currentStatus() {
+  if (game?.full) {
+    const f = game.full;
+    const oppSide = game.myColor === 'white' ? f.black : f.white;
+    const opponent = oppSide?.aiLevel ? `Lichess AI level ${oppSide.aiLevel}` : oppSide?.name || null;
+    return {
+      state: 'playing',
+      variant: variantText(f.variant?.key),
+      tc: f.clock ? tcText(f.clock.initial / 1000, f.clock.increment / 1000) : f.speed === 'correspondence' ? 'correspondence' : '',
+      opponent, rated: !!f.rated,
+    };
+  }
+  if (watch) {
+    const src = watch.source || {};
+    if (src.tv) return { state: 'watching', what: TV_NAMES[src.tv] || src.tv, tv: true };
+    const name = Object.values(watch.players || {}).find((p) => p.name?.toLowerCase() === src.user?.toLowerCase())?.name || src.user || null;
+    return { state: 'watching', what: name, variant: variantText(watch.variant), tc: watch.tc ? tcText(watch.tc.limit, watch.tc.increment) : '' };
+  }
+  if (seekInfo) return { state: 'seeking', variant: variantText(seekInfo.variant), tc: tcText(seekInfo.time * 60, seekInfo.increment) };
+  return { state: 'idle' };
+}
+function tickStatus() { if (statusKey()) reportStatus(currentStatus()); }
+setInterval(tickStatus, 1000);
+addEventListener('hashchange', () => setTimeout(tickStatus, 50));
+
 let api = null;
 let me = null;
 let game = null;
 let watch = null;
+let analysis = null;
 let seekAbort = null;
+let seekInfo = null;   // { time (min), increment, variant } while looking for a game
 const challenges = new Map();   // id -> challenge (incoming and outgoing)
 let notice = '';
 let noticeHtml = false;   // notice contains our own trusted links
@@ -52,7 +138,8 @@ const CHALLENGE_TCS = [[3, 0], [3, 2], [5, 0], [5, 3], [10, 0], [10, 5], [15, 10
 const isRapidPlus = (min, inc) => min * 60 + 40 * inc >= 480;
 // King of the Hill is offered only at rapid/classical.
 const RAPID_TCS = [[10, 0], [10, 5], [15, 10], [30, 0], [30, 20]];
-const VARIANTS = [['standard', 'Standard'], ['kingOfTheHill', 'King of the Hill']];
+const VARIANTS = [['standard', 'Standard'], ['chess960', 'Chess960'], ['kingOfTheHill', 'King of the Hill']];
+const apiVariant = (key) => (['kingOfTheHill', 'chess960'].includes(key) ? key : undefined);
 const tcsFor = (variant) => (variant === 'kingOfTheHill' ? RAPID_TCS : CHALLENGE_TCS);
 
 // ---------- startup ----------
@@ -84,6 +171,12 @@ function route() {
   const play = h.match(/^#\/game\/(\w+)/);
   const tv = h.match(/^#\/watch\/tv\/(\w+)/);
   const one = h.match(/^#\/watch\/game\/(\w+)(?:\/([\w-]+))?/);
+  if (/^#\/analysis\b/.test(h)) {
+    game?.close(); game = null; watch?.close(); watch = null; stopSeek();
+    if (!analysis) { analysis = new AnalysisView(app, { fx, api }); analysis.open(); }
+    return;
+  }
+  analysis?.close(); analysis = null;
   if ((tv || one) && !play) {
     game?.close(); game = null; stopSeek();
     if (!watch) watch = new WatchView(app, { onExit: goHome });
@@ -102,7 +195,7 @@ function route() {
     if (api) renderHome(); else renderLoggedOut();
   }
 }
-const inView = () => game || watch;
+const inView = () => game || watch || analysis;
 const goHome = () => { location.hash = ''; };
 
 // ---------- event stream: games starting, challenges ----------
@@ -115,6 +208,7 @@ async function watchEvents() {
           const id = ev.game?.gameId || ev.game?.id;
           for (const [cid, c] of challenges) if (c.id === id || c.outgoing) challenges.delete(cid);
           if (!id || game?.id === id) return;
+          analysis?.lockEngine('Engine is off: a Lichess game just started.');
           if (ev.game?.compat?.board === false) {
             // e.g. a lobby blitz game started on lichess.org: the API won't let us play it here.
             notice = `You started a ${ev.game.speed || ''} game on lichess.org. Lichess only lets this site play rapid or slower (or challenges), so you can watch it here, 3 moves behind: <a href="#/watch/game/${id}/${me.id}">Watch</a> · <a href="https://lichess.org/${id}" target="_blank" rel="noopener">Open on Lichess</a>`;
@@ -147,6 +241,7 @@ async function watchEvents() {
 async function seek(time, increment, rated, variant) {
   stopSeek();
   const ctl = (seekAbort = new AbortController());
+  seekInfo = { time, increment, variant };
   notice = '';
   renderHome();
   try {
@@ -154,15 +249,15 @@ async function seek(time, increment, rated, variant) {
   } catch (e) {
     if (e.name !== 'AbortError') notice = `Seek failed: ${e.message}`;
   }
-  if (seekAbort === ctl) { seekAbort = null; if (!inView()) renderHome(); }
+  if (seekAbort === ctl) { seekAbort = null; seekInfo = null; if (!inView()) renderHome(); }
 }
-function stopSeek() { seekAbort?.abort(); seekAbort = null; }
+function stopSeek() { seekAbort?.abort(); seekAbort = null; seekInfo = null; }
 
 async function rematch(full, myColor) {
   const opp = myColor === 'white' ? full.black : full.white;
   const color = myColor === 'white' ? 'black' : 'white';
   const limit = full.clock.initial / 1000, increment = full.clock.increment / 1000;
-  const variant = full.variant?.key === 'kingOfTheHill' ? 'kingOfTheHill' : undefined;
+  const variant = apiVariant(full.variant?.key);
   if (opp.aiLevel) {
     await api.challengeAi({ level: opp.aiLevel, limit, increment, color, variant });
   } else {
@@ -180,8 +275,8 @@ app.addEventListener('submit', async (e) => {
   if (f.id === 'watch-search') return findPlayerGame(data.who.trim());
   noticeHtml = false;
   const [min, inc] = (data.tc || '5+3').split('+').map(Number);
-  const variant = data.variant === 'kingOfTheHill' ? 'kingOfTheHill' : undefined;
-  if (variant && !isRapidPlus(min, inc)) { notice = 'King of the Hill is rapid or classical only here.'; return renderHome(); }
+  const variant = apiVariant(data.variant);
+  if (variant === 'kingOfTheHill' && !isRapidPlus(min, inc)) { notice = 'King of the Hill is rapid or classical only here.'; return renderHome(); }
   try {
     notice = '';
     if (f.id === 'friend-form') {

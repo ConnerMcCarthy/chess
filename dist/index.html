@@ -4,13 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chess · Play Lichess with effects</title>
-<link rel="stylesheet" href="/assets/play-2784ac5b8c.css">
+<link rel="stylesheet" href="/assets/play-8b3a8a69a0.css">
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="/#"><span class="mark">♞</span> Chess</a>
-  <nav><a href="/#">Play</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a></nav>
-  <div class="sound-menu">
+  <nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a></nav>
+  <div class="sound-menu hdr-menu stream-menu">
+    <button id="stream-toggle" class="ghost small" aria-haspopup="true" aria-expanded="false" title="Status overlay for OBS">📡 Stream</button>
+    <div id="stream-panel" class="sound-panel stream-panel" hidden></div>
+  </div>
+  <div class="sound-menu hdr-menu">
     <button id="sound-toggle" class="ghost small" aria-haspopup="true" aria-expanded="false" title="Move sound settings"></button>
     <div id="sound-panel" class="sound-panel" hidden>
       <label>Move sound <select id="sound-set"></select></label>
@@ -24,6 +28,6 @@
 <main id="app"><p class="loading">Loading…</p></main>
 <canvas id="fx" aria-hidden="true"></canvas>
 <footer class="credits">Games are played on <a href="https://lichess.org" rel="noopener">lichess.org</a> through its public API. Pieces: cburnett (GPLv2+), via Lichess. Lichess sound sets: Enigmahack (AGPLv3+).</footer>
-<script type="module" src="/assets/play-cc183d411e.js"></script>
+<script type="module" src="/assets/play-b18e86ed4f.js"></script>
 </body>
 </html>
