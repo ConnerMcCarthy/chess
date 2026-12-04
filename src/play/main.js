@@ -125,7 +125,8 @@ let game = null;
 let watch = null;
 let analysis = null;
 let seekAbort = null;
-let seekInfo = null;   // { time (min), increment, variant } while looking for a game
+let seekInfo = null;   // { time (min), increment, rated, variant } while looking for a game
+let seekError = '';
 const challenges = new Map();   // id -> challenge (incoming and outgoing)
 let notice = '';
 let noticeHtml = false;   // notice contains our own trusted links
@@ -178,8 +179,8 @@ function route() {
   }
   analysis?.close(); analysis = null;
   if ((tv || one) && !play) {
-    game?.close(); game = null; stopSeek();
-    if (!watch) watch = new WatchView(app, { onExit: goHome });
+    game?.close(); game = null;   // a running search carries on: watch TV while you wait for an opponent
+    if (!watch) watch = new WatchView(app, { onExit: goHome, seekHtml: watchSeekHtml });
     watch.open(tv ? { tv: tv[1] } : { game: one[1], user: one[2] }, fx);
     return;
   }
@@ -241,17 +242,47 @@ async function watchEvents() {
 async function seek(time, increment, rated, variant) {
   stopSeek();
   const ctl = (seekAbort = new AbortController());
-  seekInfo = { time, increment, variant };
-  notice = '';
-  renderHome();
+  seekInfo = { time, increment, rated, variant };
+  notice = ''; seekError = '';
+  seekChanged();
   try {
     await api.stream('/api/board/seek', () => {}, { method: 'POST', form: { time, increment, rated, variant }, signal: ctl.signal });
   } catch (e) {
-    if (e.name !== 'AbortError') notice = `Seek failed: ${e.message}`;
+    if (e.name !== 'AbortError') notice = seekError = `Seek failed: ${e.message}`;
   }
-  if (seekAbort === ctl) { seekAbort = null; seekInfo = null; if (!inView()) renderHome(); }
+  if (seekAbort === ctl) { seekAbort = null; seekInfo = null; seekChanged(); }
 }
 function stopSeek() { seekAbort?.abort(); seekAbort = null; seekInfo = null; }
+// Show the search's state wherever it is on screen: the home page, or the watch screen's sidebar.
+function seekChanged() {
+  if (watch) watch.renderSeek();
+  else if (!inView()) renderHome();
+}
+
+// Rated or casual for quick pairing. The choice is remembered between visits.
+const SEEK_MODE = 'chess-seek-mode';
+const seekRated = () => localStorage.getItem(SEEK_MODE) !== 'casual';
+const modeToggle = () => `<div class="seg" role="radiogroup" aria-label="Rated or casual">${[['rated', 'Rated'], ['casual', 'Casual']]
+  .map(([v, n]) => `<label><input type="radio" name="seek-mode" value="${v}" ${(v === 'rated') === seekRated() ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+const seekWhat = (s) => [`${s.time}+${s.increment}`, s.variant && s.variant !== 'standard' ? VARIANTS.find(([k]) => k === s.variant)?.[1] : '', s.rated ? 'rated' : 'casual'].filter(Boolean).join(' · ');
+
+// Watch screen sidebar: start a quick-pairing search, or see how it's going, without leaving the game you watch.
+function watchSeekHtml() {
+  if (!api) return '';
+  if (seekAbort && seekInfo) {
+    const what = seekWhat(seekInfo);
+    return `<section class="panel seek-status"><h2>Finding a game</h2>
+      <div class="searching">Searching for an opponent…</div><div class="fine">${esc(what)}</div>
+      <p class="fine">The game opens here when Lichess pairs you.</p>
+      <button data-home="cancel-seek">Cancel search</button></section>`;
+  }
+  return `<section class="panel"><h2>Find a game</h2>
+    ${seekError ? `<p class="error">${esc(seekError)}</p>` : ''}
+    <div class="tc-grid">${SEEKS.map(([t, i]) => `<button data-home="seek" data-t="${t}" data-i="${i}"><b>${t}+${i}</b></button>`).join('')}</div>
+    <div class="form seek-opts"><select id="seek-variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+    ${modeToggle()}</div>
+    <p class="fine">Keep watching while Lichess finds you an opponent.</p></section>`;
+}
 
 async function rematch(full, myColor) {
   const opp = myColor === 'white' ? full.black : full.white;
@@ -294,6 +325,7 @@ app.addEventListener('submit', async (e) => {
 
 // Picking King of the Hill limits the time controls to rapid/classical.
 app.addEventListener('change', (e) => {
+  if (e.target.name === 'seek-mode') { localStorage.setItem(SEEK_MODE, e.target.value); return; }
   if (e.target.name !== 'variant' || !e.target.form) return;
   const sel = e.target.form.querySelector('select[name=tc]');
   const list = tcsFor(e.target.value);
@@ -303,12 +335,13 @@ app.addEventListener('change', (e) => {
 
 app.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-home]');
-  if (!b || inView()) return;
+  // The watch screen's sidebar can start and cancel a search; everything else here is the home page.
+  if (!b || (inView() && !(watch && ['seek', 'cancel-seek'].includes(b.dataset.home)))) return;
   if (b.dataset.home === 'refresh-live') { renderHome(); return; }
   const act = b.dataset.home;
   try {
-    if (act === 'seek') seek(Number(b.dataset.t), Number(b.dataset.i), $('#seek-rated')?.checked, $('#seek-variant')?.value);
-    else if (act === 'cancel-seek') { stopSeek(); renderHome(); }
+    if (act === 'seek') seek(Number(b.dataset.t), Number(b.dataset.i), seekRated(), $('#seek-variant')?.value);
+    else if (act === 'cancel-seek') { stopSeek(); seekChanged(); }
     else if (act === 'accept') { await api.acceptChallenge(b.dataset.id); challenges.delete(b.dataset.id); }
     else if (act === 'decline') { await api.declineChallenge(b.dataset.id); challenges.delete(b.dataset.id); renderHome(); }
     else if (act === 'cancel') { await api.cancelChallenge(b.dataset.id); challenges.delete(b.dataset.id); renderHome(); }
@@ -368,10 +401,10 @@ async function renderHome() {
       <section class="panel">
         <h2>Quick pairing</h2>
         ${seekAbort
-          ? `<div class="row"><span class="searching">Searching for an opponent…</span><button data-home="cancel-seek">Cancel</button></div>`
+          ? `<div class="row"><span><span class="searching">Searching for an opponent…</span> <small class="fine">${esc(seekWhat(seekInfo || {}))}</small></span><button data-home="cancel-seek">Cancel</button></div>`
           : `<div class="tc-grid">${SEEKS.map(([t, i]) => `<button data-home="seek" data-t="${t}" data-i="${i}"><b>${t}+${i}</b><small>${t * 60 + 40 * i >= 1500 ? 'Classical' : 'Rapid'}</small></button>`).join('')}</div>
              <div class="form seek-opts"><select id="seek-variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
-             <label class="check"><input type="checkbox" id="seek-rated" checked> Rated</label></div>`}
+             ${modeToggle()}</div>`}
         <p class="fine">Lichess only allows rapid and slower for lobby games played through its API. For blitz, challenge a friend or the AI below. King of the Hill is rapid and classical only.</p>
       </section>
 

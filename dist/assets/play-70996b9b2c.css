@@ -78,6 +78,14 @@ a.card:hover { border-color: var(--accent); }
 .tc-grid small { color: var(--muted); }
 .seek-opts { margin-top: 12px; }
 .seek-opts .check { margin-top: 0; }
+/* Rated / Casual: two-button segmented choice */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label { cursor: pointer; position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; padding: 8px 14px; background: #1b2333; color: var(--muted); }
+.seg label + label span { border-left: 1px solid var(--line); }
+.seg input:checked + span { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); margin-top: 10px; }
 .form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .form input[name=user] { flex: 1 1 180px; }
@@ -97,6 +105,14 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .tv-card em { color: #ffb86b; font-style: normal; font-weight: 700; }
 .logged-out-watch { margin-top: 24px; }
 #watch-result { margin-top: 8px; }
+/* "Find a game" in the watch screen's sidebar */
+.watch-seek .panel { padding: 14px 16px; }
+.watch-seek .tc-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.watch-seek .tc-grid button { padding: 8px 4px; }
+.watch-seek .tc-grid b { font-size: 16px; }
+.watch-seek .fine { margin: 8px 0 0; }
+.seek-status { border-color: var(--accent); }
+.seek-status button { margin-top: 12px; }
 
 /* ---------- game ----------
    Players + clocks always sit directly above and below the board, exactly board-wide, so

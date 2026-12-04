@@ -506,6 +506,92 @@ export class Effects {
     });
   }
 
+  // Pawn mate: a gold cone of light from the top of the board down onto the pawn, with a glow pool at its base.
+  spotlight(square, { life = 3, color = 'rgba(255, 211, 107, ' } = {}) {
+    let age = 0;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const { x, y, s } = this.center(square);
+        const top = this.getBoard().y;
+        const fade = Math.min(1, age / 0.35, (life - age) / 0.6) * (0.9 + Math.sin(t * 5) * 0.1);
+        const topHalf = s * 0.18, baseHalf = s * 0.62, baseY = y + s * 0.35;
+        const g = ctx.createLinearGradient(x, top, x, baseY);
+        g.addColorStop(0, color + 0.08 * fade + ')');
+        g.addColorStop(0.7, color + 0.3 * fade + ')');
+        g.addColorStop(1, color + 0.42 * fade + ')');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x - topHalf, top); ctx.lineTo(x + topHalf, top);
+        ctx.lineTo(x + baseHalf, baseY); ctx.lineTo(x - baseHalf, baseY);
+        ctx.closePath(); ctx.fill();
+        // pool of light at the pawn's feet
+        ctx.save();
+        ctx.translate(x, baseY); ctx.scale(1, 0.32);
+        const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, baseHalf * 1.15);
+        pool.addColorStop(0, color + 0.65 * fade + ')');
+        pool.addColorStop(1, color + '0)');
+        ctx.fillStyle = pool;
+        ctx.beginPath(); ctx.arc(0, 0, baseHalf * 1.15, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      },
+    });
+  }
+
+  // Pawn mate: a gold crown drops onto the pawn's head (lands at delay + 0.45s), bounces, then bobs gently.
+  crown(square, { life = 3, delay = 0.5 } = {}) {
+    let age = -delay;
+    const fall = 0.45;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        if (age < 0) return;
+        const { x, y, s } = this.center(square);
+        const restY = y - s * 0.52;                       // just above the pawn's head
+        const startY = this.getBoard().y - s * 0.6;
+        let cy;
+        if (age < fall) { const k = age / fall; cy = startY + (restY - startY) * k * k; }   // eases in, like a drop
+        else {
+          const a = age - fall;
+          const bounce = a < 0.3 ? -Math.sin((a / 0.3) * Math.PI) * s * 0.12 : 0;
+          cy = restY + bounce + Math.sin(a * 3.2) * s * 0.03 * Math.min(1, a / 0.3);
+        }
+        const fade = Math.min(1, age / 0.1, (life - age) / 0.5);
+        const w = s * 0.56, h = s * 0.34, band = h * 0.32, L = x - w / 2, R = x + w / 2, B = cy + h / 2, T = cy - h / 2;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade;
+        ctx.beginPath();
+        ctx.moveTo(L, B);
+        ctx.lineTo(L, T + h * 0.15);                     // left point
+        ctx.lineTo(L + w * 0.27, B - band - h * 0.1);
+        ctx.lineTo(x, T);                                // middle point
+        ctx.lineTo(R - w * 0.27, B - band - h * 0.1);
+        ctx.lineTo(R, T + h * 0.15);                     // right point
+        ctx.lineTo(R, B);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(x, T, x, B);
+        g.addColorStop(0, '#fff3c4'); g.addColorStop(0.45, '#ffd36b'); g.addColorStop(1, '#d99a1e');
+        ctx.fillStyle = g; ctx.fill();
+        ctx.strokeStyle = '#3a2400'; ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1.5, s * 0.025); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(L, B - band); ctx.lineTo(R, B - band); ctx.stroke();
+        // pink jewels: on the band, and on each tip
+        const jewel = (jx, jy, r) => {
+          ctx.beginPath(); ctx.arc(jx, jy, r, 0, Math.PI * 2);
+          ctx.fillStyle = '#ff5fa2'; ctx.fill(); ctx.lineWidth = Math.max(1, s * 0.015); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          ctx.beginPath(); ctx.arc(jx - r * 0.3, jy - r * 0.3, r * 0.3, 0, Math.PI * 2); ctx.fill();
+        };
+        for (const jx of [L + w * 0.2, x, R - w * 0.2]) jewel(jx, B - band / 2, s * 0.04);
+        for (const [jx, jy] of [[L, T + h * 0.15], [x, T], [R, T + h * 0.15]]) jewel(jx, jy, s * 0.03);
+        // a little sparkle that drifts over the crown
+        ctx.globalCompositeOperation = 'lighter';
+        const sx = L + ((t * 0.6) % 1) * w, d = s * 0.25 * (0.6 + Math.sin(t * 9) * 0.4);
+        ctx.globalAlpha = fade * 0.8;
+        ctx.drawImage(glowSprite('#fff3c4'), sx - d / 2, B - band - d / 2, d, d);
+      },
+    });
+  }
+
   edgeGlow(glow, life = 0.8, strength = 0.7) {
     let age = 0;
     this.add({
@@ -609,6 +695,18 @@ export class Effects {
             this.burst(k.x, k.y, { count: 70, speed: 160, colors: ['#9aa6bb', '#c9d2e3', '#6e7890'], gravity: -90, life: 1.8, size: 7 });
           }, 450);
           this.banner('SMOTHERED MATE!', win.main, 3.4);
+        } else if (ev.kind === 'pawn' && ev.pawn) {
+          // The humblest piece delivers mate: spotlight, laser to the king, and a crown for the pawn.
+          const gold = '#ffd36b';
+          this.spotlight(ev.pawn, { life: 3 });
+          this.laser(ev.pawn, ev.square, { color: gold, life: 1.8, delay: 0.15 });
+          this.crown(ev.pawn, { life: 3, delay: 0.5 });
+          setTimeout(() => {
+            const p = this.center(ev.pawn), cy = p.y - p.s * 0.52;
+            this.ring(p.x, cy, { color: gold, maxR: p.s * 0.9, life: 0.6, width: 6 });
+            this.burst(p.x, cy, { count: 45, speed: 320, colors: [gold, '#ffffff', '#fff3c4'], gravity: 350, life: 0.9, size: 4 });
+          }, 950);
+          this.banner('PAWN MATE!', gold, 3.4);
         } else if (ev.kind === 'backrank') {
           this.rankWall(ev.square, '#ff3048');
           this.banner('BACK-RANK MATE!', win.main, 3.4);

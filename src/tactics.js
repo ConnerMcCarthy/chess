@@ -110,9 +110,12 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
         if (colorOf(board[back]) !== enemy) break;
         const fv = VALUE[t(front)], bv = VALUE[t(back)];
         // A pin to the king always counts. Other pins need a real threat: the piece behind worth more than the
-        // pinner or left undefended, and no pawn pinned along a file (it can still push and stay on the line).
-        // A pawn pinned on a diagonal or rank counts: moving it really does hang the piece behind.
-        const relativeOk = !(t(front) === 'p' && df === 0) && (bv > VALUE[kind] || attackersOf(board, back, enemy).length === 0);
+        // pinner or left undefended. A pawn only counts as pinned to a rook or queen on a diagonal or rank (on a
+        // file it can push and stay on the line), and only once it has left its starting rank: otherwise every
+        // fianchetto (b3 + Bb2 against g7 and the h8 rook) would fire PIN!.
+        const homeRank = enemy === 'w' ? '2' : '7';
+        const pawnOk = t(front) !== 'p' || (df !== 0 && front[1] !== homeRank);
+        const relativeOk = pawnOk && (bv > VALUE[kind] || attackersOf(board, back, enemy).length === 0);
         if (t(front) !== 'k' && ['k', 'q', 'r'].includes(t(back)) && (t(back) === 'k' || (bv > fv && relativeOk)) && !attacks(board, front).includes(to)) {
           // Pin: the front piece can't (or shouldn't) move off the line.
           events.push({ type: 'pin', square: to, pinned: front, behind: back, color, pinner: kind, absolute: t(back) === 'k' });
@@ -202,8 +205,9 @@ function canMoveTo(board, target, color) {
   return false;
 }
 
-// What kind of checkmate is it? 'smothered' (a knight, king boxed in by its own pieces),
-// 'backrank' (rook or queen along the back rank, king walled in by its own pieces), or null.
+// What kind of checkmate is it? 'pawn' (a pawn is one of the checkers; a promoted piece doesn't count),
+// 'smothered' (a knight, king boxed in by its own pieces), 'backrank' (rook or queen along the back rank,
+// king walled in by its own pieces), or null.
 export function mateKind(board, kingSq) {
   if (!kingSq || !board[kingSq]) return null;
   const loser = colorOf(board[kingSq]), winner = loser === 'w' ? 'b' : 'w';
@@ -211,6 +215,7 @@ export function mateKind(board, kingSq) {
   const [f, r] = fr(kingSq);
   const around = KING.map(([df, dr]) => sq(f + df, r + dr)).filter(Boolean);
   const own = (s) => board[s] && colorOf(board[s]) === loser;
+  if (checkers.some((c) => typeOf(board[c]) === 'p')) return 'pawn';
   if (checkers.length === 1 && typeOf(board[checkers[0]]) === 'n' && around.every(own)) return 'smothered';
   const back = loser === 'w' ? 1 : 8, fwd = loser === 'w' ? 1 : -1;
   if (r === back && checkers.length >= 1 && checkers.every((c) => ['r', 'q'].includes(typeOf(board[c])) && c[1] === kingSq[1])) {
