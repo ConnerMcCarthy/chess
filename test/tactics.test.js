@@ -57,6 +57,33 @@ test('no pin when the pinned pawn can take the bishop', () => {
   assert.deepEqual(tactics('4k3/8/2p5/1B6/8/8/8/4K3 b - - 0 1', 'b5'), []);
 });
 
+test('pin: bishop pins a pawn to a rook on the diagonal', () => {
+  // Bh4 pins f6 to the d8 rook: if the pawn moves, Bxd8.
+  const ev = tactics('3r2k1/5ppp/5p2/8/7B/8/8/6K1 b - - 0 1', 'h4');
+  assert.deepEqual(types(ev), ['pin']);
+  assert.equal(ev[0].pinned, 'f6'); assert.equal(ev[0].behind, 'd8');
+});
+
+test('no pin for a pawn on a file: it can still push along the line', () => {
+  assert.deepEqual(tactics('6kr/7p/8/7Q/8/8/8/6K1 b - - 0 1', 'h5'), []);
+});
+
+test('trapped queen: a cheaper piece attacks her and every escape loses her', () => {
+  const n = tactics('qn4k1/ppN5/8/8/8/8/8/6K1 b - - 0 1', 'c7');
+  assert.deepEqual(types(n), ['trappedQueen']);
+  assert.equal(n[0].queen, 'a8');
+  const b = tactics('6kq/7p/8/8/8/2B5/1P6/6K1 b - - 0 1', 'c3');
+  assert.deepEqual(types(b), ['trappedQueen']);
+  assert.deepEqual(b[0].escapes, ['g7', 'f6', 'e5', 'd4']);
+});
+
+test('no trapped queen when she can run, block, take, or the attacker can be taken', () => {
+  assert.deepEqual(tactics('4k3/8/8/8/3q4/1N6/8/4K3 b - - 0 1', 'b3'), []);            // she runs
+  assert.deepEqual(tactics('4k1nq/7p/8/8/8/2B5/1P6/6K1 b - - 0 1', 'c3'), []);         // Nf6 blocks
+  assert.deepEqual(tactics('6kq/7p/8/8/8/2B5/8/6K1 b - - 0 1', 'c3'), []);             // Qxc3, it's undefended
+  assert.deepEqual(tactics('qnr3k1/ppN5/8/8/8/8/8/6K1 b - - 0 1', 'c7'), []);          // Rxc7
+});
+
 test('analyzeMove includes tactics, but not after checkmate', () => {
   const prev = '4k3/5r2/8/1q6/2N5/8/8/7K w - - 0 1';
   const g = new Chess(prev); g.move('Nd6+');

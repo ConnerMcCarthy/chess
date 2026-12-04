@@ -89,6 +89,7 @@ Play your Lichess games directly on the site, with the same effects drawn over t
   - **Fork!** king + queen or rook, queen + rook, or two undefended pieces (pawns too); **Royal fork!** when it hits king and queen
   - **Pin!/Pinned!** a bishop, rook or queen pinning a piece to the king (always), or to a more valuable queen/rook
   - **Skewer!** a king, queen or rook attacked with a less valuable piece behind it
+  - **Queen trapped!** a cheaper piece attacks the queen and she can't take it, block it, or run to a safe square (a cage drops over her, her escape squares get crossed out)
   - **Discovered attack! / Discovered check!** the move uncovers a bishop, rook or queen; **Double check!** two pieces give check
   - **Smothered mate!** and **Back-rank mate!** replace the plain checkmate banner
 - **Analysis board** (`#/analysis`, **Analysis** in the header): move both sides with every effect firing, Standard / Chess960 / King of the Hill, FEN load/copy, ◀ ▶ and arrow keys (▶ replays the move's effect), and **Test animations** buttons that set up and play each effect. **Engine**: Fairy-Stockfish in your browser (Hill Lab's engine files at `/hill/engine/`), 3 lines with eval bar and arrows; click a line to play its first move. Fair play: the engine refuses to start, and switches off, while you have a Lichess game in progress (checked every 30 seconds and when a game starts).

@@ -445,6 +445,46 @@ export class Effects {
     });
   }
 
+  // Trapped queen: a cage drops over the square and slams shut.
+  cage(square, color, { life = 2.2, delay = 0 } = {}) {
+    let age = -delay;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        if (age < 0) return;
+        const { x, y, s } = this.center(square);
+        const k = Math.min(1, age / 0.28), fade = Math.min(1, (life - age) / 0.5);
+        const bounce = k < 1 ? 1 - Math.pow(1 - k, 2) : 1 + Math.sin(Math.min(1, (age - 0.28) / 0.3) * Math.PI) * 0.06;
+        const half = s * 0.5, top = y - half - s * 1.4 * (1 - bounce), bottom = top + s;
+        ctx.strokeStyle = color; ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i <= 4; i++) { const bx = x - half + (i / 4) * s; ctx.moveTo(bx, top); ctx.lineTo(bx, bottom); }
+        ctx.moveTo(x - half, top); ctx.lineTo(x + half, top);
+        ctx.moveTo(x - half, bottom); ctx.lineTo(x + half, bottom);
+        glowStroke(ctx, Math.max(3, s * 0.05), fade);
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.7 * fade; ctx.lineWidth = Math.max(1, s * 0.015); ctx.stroke();
+      },
+    });
+  }
+
+  // An escape square that's covered: a red cross.
+  cross(square, color, { life = 1.4, delay = 0 } = {}) {
+    let age = -delay;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        if (age < 0) return;
+        const { x, y, s } = this.center(square);
+        const k = Math.min(1, age / 0.15), fade = Math.min(1, (life - age) / 0.4);
+        const d = s * 0.28 * (1.4 - 0.4 * k);
+        ctx.strokeStyle = color; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d); ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
+        glowStroke(ctx, Math.max(3, s * 0.07), fade * k);
+      },
+    });
+  }
+
   // Back-rank mate: a laser wall along the king's rank.
   rankWall(square, color, life = 2.6) {
     let age = 0;
@@ -673,6 +713,21 @@ export class Effects {
         this.edgeGlow(PALETTE.red, 1.4, 1);
         this.shake = Math.max(this.shake, 0.45);
         this.banner('DOUBLE CHECK!', col, 2.2);
+        break;
+      }
+      case 'trappedQueen': {
+        const col = '#ffc23d';
+        this.laser(ev.square, ev.queen, { color: col, life: 1.6, width: 0.07 });
+        ev.escapes.forEach((sq, i) => this.cross(sq, '#ff3b4f', { delay: 0.15 + i * 0.06, life: 1.5 }));
+        const slam = 0.25 + Math.min(ev.escapes.length, 8) * 0.06;
+        this.cage(ev.queen, col, { delay: slam, life: 2.4 });
+        setTimeout(() => {   // the cage hits the board
+          const q = this.center(ev.queen);
+          this.ring(q.x, q.y, { color: '#ffffff', maxR: q.s * 0.9, life: 0.6, width: 6 });
+          this.burst(q.x, q.y + q.s * 0.5, { count: 30, speed: 260, colors: [col, '#ffffff'], gravity: 500, life: 0.7, spread: Math.PI, angle: -Math.PI / 2 });
+          this.shake = Math.max(this.shake, 0.3);
+        }, (slam + 0.28) * 1000);
+        this.banner('QUEEN TRAPPED!', col, 2.2);
         break;
       }
       case 'stalemate':

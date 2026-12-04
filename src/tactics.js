@@ -1,4 +1,4 @@
-// Tactic detection for effects: octopus (knight hitting 3+ big pieces), forks and bishop pins.
+// Tactic detection for effects: octopus, forks, pins, skewers, trapped queens, discovered attacks and mate patterns.
 // Pure board logic on a square -> piece-char map (see boardFromFen), so it runs in Node tests and the browser.
 // Only tactics made by the piece that just moved count (no discovered ones): that's what reads well on stream.
 
@@ -51,7 +51,7 @@ export function attackersOf(board, target, color) {
 }
 
 // Banner priority: events are returned lowest first, so the most important banner is played last and wins.
-const PRIORITY = { discovered: 1, pin: 2, fork: 3, skewer: 4, discoveredCheck: 5, doublecheck: 6, royalFork: 7, octopus: 8 };
+const PRIORITY = { discovered: 1, pin: 2, fork: 3, skewer: 4, discoveredCheck: 5, doublecheck: 6, trappedQueen: 7, royalFork: 8, octopus: 9 };
 const rank = (e) => PRIORITY[e.type === 'discovered' && e.check ? 'discoveredCheck' : e.type === 'fork' && e.royal ? 'royalFork' : e.type] || 0;
 
 // Events for the move that put the piece on `to` (it belongs to the side that just moved).
@@ -109,9 +109,10 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
         const back = s;
         if (colorOf(board[back]) !== enemy) break;
         const fv = VALUE[t(front)], bv = VALUE[t(back)];
-        // A pin to the king always counts. Other pins need a real threat: no pawn in front (it can usually still
-        // push along the line), and the piece behind worth more than the pinner or left undefended.
-        const relativeOk = t(front) !== 'p' && (bv > VALUE[kind] || attackersOf(board, back, enemy).length === 0);
+        // A pin to the king always counts. Other pins need a real threat: the piece behind worth more than the
+        // pinner or left undefended, and no pawn pinned along a file (it can still push and stay on the line).
+        // A pawn pinned on a diagonal or rank counts: moving it really does hang the piece behind.
+        const relativeOk = !(t(front) === 'p' && df === 0) && (bv > VALUE[kind] || attackersOf(board, back, enemy).length === 0);
         if (t(front) !== 'k' && ['k', 'q', 'r'].includes(t(back)) && (t(back) === 'k' || (bv > fv && relativeOk)) && !attacks(board, front).includes(to)) {
           // Pin: the front piece can't (or shouldn't) move off the line.
           events.push({ type: 'pin', square: to, pinned: front, behind: back, color, pinner: kind, absolute: t(back) === 'k' });
@@ -123,6 +124,9 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
       }
     }
   }
+
+  const trapped = trappedQueen(board, to, color, enemy);
+  if (trapped) events.push(trapped);
 
   // Discovered attacks: the move opened a line for another of our long-range pieces.
   if (before && from) {
@@ -147,6 +151,55 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
     }
   }
   return events.sort((a, b) => rank(a) - rank(b));
+}
+
+// Trapped queen: a cheaper piece attacks the queen, she can't take it (or it's defended), nothing can take it
+// or block the line, and every square she could run to loses her to a cheaper piece.
+function trappedQueen(board, to, color, enemy) {
+  const kind = typeOf(board[to]);
+  if (kind === 'q' || kind === 'k') return null;
+  const queen = attacks(board, to).find((s) => board[s] === (enemy === 'w' ? 'Q' : 'q'));
+  if (!queen) return null;
+  // Taking the attacker saves her, unless only the queen or king can and it's defended.
+  const defended = attackersOf(board, to, color).length > 0;
+  for (const s of attackersOf(board, to, enemy)) if (!(defended && ['q', 'k'].includes(typeOf(board[s])))) return null;
+  // A bishop's or rook's line can be blocked.
+  if (kind === 'b' || kind === 'r') for (const s of between(to, queen)) if (canMoveTo(board, s, enemy)) return null;
+  const escapes = [];
+  for (const s of attacks(board, queen)) {
+    if (board[s] && colorOf(board[s]) === enemy) continue;
+    const after = { ...board };
+    delete after[queen];
+    after[s] = board[queen];
+    const covered = attackersOf(after, s, enemy).length > 0;
+    // Lost if a cheaper piece hits that square, or our queen/king does and nobody covers it (a queen trade is fine).
+    const lost = attackersOf(after, s, color).some((h) => !['q', 'k'].includes(typeOf(after[h])) || !covered);
+    if (!lost) return null;
+    if (s !== to) escapes.push(s);
+  }
+  return { type: 'trappedQueen', square: to, queen, escapes, color, piece: kind };
+}
+
+function between(a, b) {
+  const [fa, ra] = fr(a), [fb, rb] = fr(b);
+  const df = Math.sign(fb - fa), dr = Math.sign(rb - ra), out = [];
+  for (let f = fa + df, r = ra + dr; f !== fb || r !== rb; f += df, r += dr) out.push(sq(f, r));
+  return out;
+}
+
+// Can a piece of `color` (other than the queen or king) move onto the empty square?
+function canMoveTo(board, target, color) {
+  const [tf, tr] = fr(target);
+  for (const [s, p] of Object.entries(board)) {
+    if (colorOf(p) !== color) continue;
+    const t = typeOf(p);
+    if (t === 'q' || t === 'k') continue;
+    if (t === 'p') {
+      const [f, r] = fr(s), dir = color === 'w' ? 1 : -1, start = color === 'w' ? 2 : 7;
+      if (f === tf && (tr === r + dir || (r === start && tr === r + 2 * dir && !board[sq(f, r + dir)]))) return true;
+    } else if (attacks(board, s).includes(target)) return true;
+  }
+  return false;
 }
 
 // What kind of checkmate is it? 'smothered' (a knight, king boxed in by its own pieces),

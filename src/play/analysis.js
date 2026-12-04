@@ -26,6 +26,7 @@ export const PRESETS = [
   { name: 'Bishop pin', fen: '4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1', move: 'f1b5' },
   { name: 'Rook pin', fen: '4k3/8/4n3/8/8/8/8/R4K2 w - - 0 1', move: 'a1e1' },
   { name: 'Queen pin', fen: '4k3/8/2n5/8/8/8/8/3QK3 w - - 0 1', move: 'd1a4' },
+  { name: 'Trapped queen', fen: '6kq/7p/8/8/8/8/1P6/4B1K1 w - - 0 1', move: 'e1c3' },
   { name: 'Skewer', fen: '4k2q/8/8/8/8/8/8/R5K1 w - - 0 1', move: 'a1a8' },
   { name: 'Discovered attack', fen: 'k7/8/5q2/8/8/2N5/1B6/K7 w - - 0 1', move: 'c3e2' },
   { name: 'Discovered check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4c5' },
