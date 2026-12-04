@@ -1,5 +1,5 @@
 // Fairy-Stockfish (threaded WebAssembly) for the analysis board. The engine files are Hill Lab's
-// (/hill/engine/, GPL-3.0, see chess-webapp/THIRD_PARTY.md); the site's COOP/COEP headers make the page
+// (/hill/engine/, GPL-3.0, see hill/THIRD_PARTY.md); the site's COOP/COEP headers make the page
 // cross-origin isolated, which threaded WASM needs. Based on Hill Lab's KothEngine, but live: a new position
 // stops the current search and starts the next one.
 

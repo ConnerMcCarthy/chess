@@ -2,6 +2,8 @@
 
 A transparent OBS Browser Source that watches your current Lichess game and adds effects on top of your board capture: capture bursts, check pulses, a checkmate shockwave, castling trails, promotion beams, and a heartbeat glow when your clock drops under 10 seconds. It's built for a 9:16 (1080×1920) vertical scene.
 
+This repo holds the whole chess.connermccarthy.com site: the play site and overlay at the top level (this README), and Hill Lab in `hill/` (see `hill/README.md`).
+
 It only **reads** Lichess's public game stream, the same feed any spectator gets. It doesn't touch the Lichess page, use an engine, or show anything you couldn't already see on your own board.
 
 ## Build
@@ -123,7 +125,7 @@ This repo's `dist/` is the root of **chess.connermccarthy.com** (static nginx, c
 | `/` | play site: play Lichess games here with the effects built in (`src/play/`) |
 | `/overlay/` | the overlay (sent with `no-cache`, so OBS picks up new versions) |
 | `/overlay/setup/` | URL builder and preview (`src/site/setup.html`) |
-| `/hill/` | Hill Lab, from `/home/ubuntu/chess-webapp` (repo ConnerMcCarthy/chess) |
+| `/hill/` | Hill Lab, from this repo's `hill/` folder (see `hill/README.md`) |
 
 To deploy: `npm run build` (it clears and rebuilds `dist/`, which nginx serves directly). The play site's JS/CSS file names are content-hashed and the pages are sent `no-cache`, so visitors always get the current version. After changing the nginx file: `sudo cp deploy/chess.connermccarthy.com.nginx /etc/nginx/sites-available/chess.connermccarthy.com && sudo nginx -t && sudo systemctl reload nginx`.
 

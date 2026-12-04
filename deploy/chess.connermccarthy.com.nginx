@@ -1,6 +1,7 @@
 # chess.connermccarthy.com
-#   /          → obs-chess/dist (play Lichess with effects; overlay at /overlay/, setup at /overlay/setup/)
-#   /hill/     → chess-webapp (Hill Lab, King of the Hill analysis; its own repo ConnerMcCarthy/chess)
+#   /          → chess-webapp/dist (play Lichess with effects; overlay at /overlay/, setup at /overlay/setup/)
+#   /hill/     → chess-webapp/hill (Hill Lab, King of the Hill analysis)
+# Both live in one repo, ConnerMcCarthy/chess, checked out at /home/ubuntu/chess-webapp.
 # Installed at /etc/nginx/sites-available/chess.connermccarthy.com
 
 server {
@@ -14,7 +15,7 @@ server {
   listen 443 ssl;
   server_name chess.connermccarthy.com;
 
-  root /home/ubuntu/obs-chess/dist;
+  root /home/ubuntu/chess-webapp/dist;
   index index.html;
 
   ssl_certificate /etc/letsencrypt/live/chess.connermccarthy.com/fullchain.pem;
@@ -39,7 +40,7 @@ server {
     return 301 /hill/;
   }
   location ^~ /hill/ {
-    alias /home/ubuntu/chess-webapp/;
+    alias /home/ubuntu/chess-webapp/hill/;
     index index.html;
 
     # ^~ skips the server-level regex locations, so repeat the dotfile guard here.

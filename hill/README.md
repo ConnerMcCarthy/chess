@@ -25,7 +25,8 @@ Cross-Origin-Embedder-Policy: require-corp
 Cross-Origin-Resource-Policy: same-origin
 ```
 
-See `chess.connermccarthy.com.nginx` for the intended nginx server block.
+See `deploy/chess.connermccarthy.com.nginx` at the top of this repo for the nginx server block
+(Hill Lab is served from this folder at `/hill/`).
 
 ## Vendored software
 
