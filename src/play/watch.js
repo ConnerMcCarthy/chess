@@ -34,9 +34,11 @@ function positionFrom(fen) {
 }
 
 export class WatchView {
-  constructor(root, { onExit }) {
+  // seekHtml(): the sidebar's "find a game" panel (built by main.js, which owns the Lichess seek), or ''.
+  constructor(root, { onExit, seekHtml = () => '' }) {
     this.root = root;
     this.onExit = onExit;
+    this.seekHtml = seekHtml;
     this.fx = null;
   }
 
@@ -57,6 +59,7 @@ export class WatchView {
         <aside class="side">
           <div class="status-line"></div>
           <div class="actions"></div>
+          <div class="watch-seek"></div>
         </aside>
       </div>`;
     this.board = new Board(this.root.querySelector('.board-host'), { onMove: () => {} });
@@ -64,7 +67,14 @@ export class WatchView {
     this.root.addEventListener('click', this.onClick = (e) => this.click(e));
     this.tick = setInterval(() => this.renderClocks(), 100);
     this.render();
+    this.renderSeek();
     this.connect();
+  }
+
+  // Only when the search starts or stops: render() runs on every move and would reset the selects.
+  renderSeek() {
+    const el = this.root.querySelector('.watch-seek');
+    if (el) el.innerHTML = this.seekHtml();
   }
 
   reset() {

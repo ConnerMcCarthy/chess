@@ -144,3 +144,21 @@ test('smothered and back-rank mates are recognised', () => {
   const g = new Chess(prev); g.move('Re8#');
   assert.equal(analyzeMove(prev, g.fen(), 'e1e8', Chess).find((e) => e.type === 'checkmate')?.kind, 'backrank');
 });
+
+test('pawn mate: a pawn giving check counts, a promoted piece does not', () => {
+  const pawn = analyzeMove('7k/5K1p/6P1/8/8/8/8/8 w - - 0 1', '7k/5KPp/8/8/8/8/8/8 b - - 0 1', 'g6g7', Chess).find((e) => e.type === 'checkmate');
+  assert.equal(pawn.kind, 'pawn');
+  assert.equal(pawn.pawn, 'g7');
+  assert.equal(pawn.square, 'h8');
+  const promo = analyzeMove('7k/4P3/6K1/8/8/8/8/8 w - - 0 1', '4Q2k/8/6K1/8/8/8/8/8 b - - 0 1', 'e7e8q', Chess).find((e) => e.type === 'checkmate');
+  assert.ok(promo);
+  assert.notEqual(promo.kind, 'pawn');
+  assert.equal(promo.pawn, undefined);
+});
+
+test('no pin on the home-rank pawn in front of the corner rook (fianchetto)', () => {
+  assert.deepEqual(tactics('rnbqkbnr/pppppppp/8/8/8/1P6/PBPPPPPP/RN1QKBNR b KQkq - 1 2', 'b2'), []);
+  assert.deepEqual(tactics('rnbqkbnr/pppppppp/8/8/8/6P1/PPPPPPBP/RNBQK1NR b KQkq - 1 2', 'g2'), []);
+  // Black fianchetto against White's g2 / b2 pawns.
+  assert.deepEqual(tactics('rn1qkbnr/pbpppppp/1p6/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 1 2', 'b7'), []);
+});

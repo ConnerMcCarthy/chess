@@ -19,6 +19,9 @@ const END_TEXT = {
   outoftime: 'Time out', aborted: 'Game aborted', noStart: 'Game aborted', insufficientMaterialClaim: 'Draw',
   variantEnd: 'King reached the hill', cheat: 'Game over', unknownFinish: 'Game over',
 };
+// Event types from detectTactics: these make up the post-game highlights.
+const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen']);
+const HL_DELAY = 4000, HL_STEP = 3300;
 const BANNER = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED', noStart: 'ABORTED' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,6 +61,8 @@ export class GameView {
     this.gone = null;            // { claimWinInSeconds }
     this.confirmResign = false;
     this.hillShown = false;
+    this.highlights = [];        // after the game: [{ fen, uci, events }] for every move that made a tactic
+    this.hl = null;              // while highlights play: { i }
     this.error = '';
     this.root.innerHTML = this.template();
     this.board = new Board(this.root.querySelector('.board-host'), { onMove: (uci) => this.userMove(uci) });
@@ -120,6 +125,8 @@ export class GameView {
     this.elsewhere = false;
     this.reconnecting = false;
     clearInterval(this.tick);
+    clearTimeout(this.hlTimer);
+    this.hl = null;
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     this.fx.lowTime = 0;
     this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 });
@@ -171,6 +178,8 @@ export class GameView {
     } else {
       for (const uci of server.slice(this.moves.length)) this.playMove(uci, true);
     }
+    // Finished game: find its tactics for the highlights (played automatically only when we saw it end).
+    if (this.status !== 'started' && (initial || wasStarted)) this.highlights = this.collectHighlights();
     this.renderBoard();
     this.renderPanel();
     if (!initial && wasStarted && this.status !== 'started') this.gameEnded();
@@ -182,16 +191,22 @@ export class GameView {
     for (const uci of moves) if (!this.playMove(uci, false)) break;
   }
 
-  // Apply a UCI move to the local position; fire effects if asked. Returns false if illegal.
-  playMove(uci, effects) {
-    const before = this.chess.fen();
-    let from = uci.slice(0, 2), to = uci.slice(2, 4);
-    const piece = this.chess.get(from), target = this.chess.get(to);
+  // Play a Lichess UCI move on a position; returns the chess.js move, or null if illegal.
+  applyUci(chess, uci) {
+    const from = uci.slice(0, 2);
+    let to = uci.slice(2, 4);
+    const piece = chess.get(from), target = chess.get(to);
     // Standard chess: Lichess may send castling as king-takes-rook (e1h1); chess.js wants e1g1.
     // Chess960 keeps king-takes-rook: that's how Chess960 here (and Lichess) spells castling.
     if (!this.is960 && piece?.type === 'k' && target?.type === 'r' && target.color === piece.color) to = (to[0] > from[0] ? 'g' : 'c') + from[1];
-    let m;
-    try { m = this.chess.move({ from, to, promotion: uci[4] }); } catch { return false; }
+    try { return chess.move({ from, to, promotion: uci[4] }); } catch { return null; }
+  }
+
+  // Apply a UCI move to the local position; fire effects if asked. Returns false if illegal.
+  playMove(uci, effects) {
+    const before = this.chess.fen();
+    const m = this.applyUci(this.chess, uci);
+    if (!m) return false;
     this.moves.push(uci);
     if (effects) {
       if (this.isHill && m.piece === 'k' && ['d4', 'e4', 'd5', 'e5'].includes(m.to)) {
@@ -242,6 +257,8 @@ export class GameView {
     else if (act === 'draw') await run(() => this.api.draw(this.id, true));
     else if (act === 'draw-no') await run(() => this.api.draw(this.id, false));
     else if (act === 'claim') await run(() => this.api.claimVictory(this.id));
+    else if (act === 'hl-play') this.startHighlights();
+    else if (act === 'hl-stop') this.stopHighlights();
     else if (act === 'flip') { this.flipped = !this.flipped; this.renderBoard(true); this.renderPlayers(); }
     else if (act === 'home') this.onExit();
     else if (act === 'pgn') {
@@ -254,6 +271,8 @@ export class GameView {
 
   gameEnded() {
     this.fx.lowTime = 0;
+    clearTimeout(this.hlTimer);
+    if (this.highlights.length) this.hlTimer = setTimeout(() => this.startHighlights(), HL_DELAY);
     if (this.status === 'mate' || this.status === 'stalemate') return;  // shown from the position already
     if (this.status === 'variantEnd' && this.isHill) {
       if (!this.hillShown) {
@@ -266,6 +285,47 @@ export class GameView {
     let text = BANNER[this.status] || 'GAME OVER';
     if (this.winner && this.myColor) text = this.winner === this.myColor ? 'VICTORY' : text;
     this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text });
+  }
+
+  // ---------- highlights ----------
+  // Replay the game's moves (the only thing taken from Lichess) and run our own tactic detection on each,
+  // for both sides and every tactic type, whether or not the effect showed during the game.
+  collectHighlights() {
+    const chess = this.newPosition(), out = [];
+    for (const uci of this.moves) {
+      const before = chess.fen();
+      const m = this.applyUci(chess, uci);
+      if (!m) break;
+      const events = analyzeMove(before, chess.fen(), m.from + m.to + (m.promotion || ''), Chess).filter((e) => TACTICS.has(e.type));
+      if (events.length) out.push({ fen: chess.fen(), uci, events });
+    }
+    return out;
+  }
+
+  startHighlights() {
+    clearTimeout(this.hlTimer);
+    if (!this.highlights.length || this.status === 'started') return;
+    this.showHighlight(0);
+  }
+
+  // Jump to the position right after the move, with the move highlighted, play its effects, then move on.
+  showHighlight(i) {
+    if (i >= this.highlights.length) { this.stopHighlights(); return; }
+    this.hl = { i };
+    const h = this.highlights[i];
+    this.renderBoard();
+    this.renderPanel();
+    for (const ev of h.events) this.fx.play(ev);
+    this.hlTimer = setTimeout(() => this.showHighlight(i + 1), HL_STEP);
+  }
+
+  // Back to the final position.
+  stopHighlights() {
+    clearTimeout(this.hlTimer);
+    if (!this.hl) return;
+    this.hl = null;
+    this.renderBoard();
+    this.renderPanel();
   }
 
   // PGN for Hill Lab's Import PGN (Lichess-style headers, including the variant).
@@ -310,7 +370,13 @@ export class GameView {
 
   renderBoard() {
     const mine = this.status === 'started' ? this.myColor : null;
-    this.board.set({ chess: this.chess, orientation: this.orientation, lastMove: this.moves.at(-1), movable: mine, hill: this.isHill });
+    const h = this.hl && this.highlights[this.hl.i];
+    if (h) {
+      const pos = this.is960 ? new Chess960(Chess, h.fen) : new Chess(h.fen);
+      this.board.set({ chess: pos, orientation: this.orientation, lastMove: h.uci, movable: null, hill: this.isHill });
+    } else {
+      this.board.set({ chess: this.chess, orientation: this.orientation, lastMove: this.moves.at(-1), movable: mine, hill: this.isHill });
+    }
     this.renderPlayers();
   }
 
@@ -387,6 +453,8 @@ export class GameView {
     if (!started) {
       if (my && this.full?.clock) a.push(btn('rematch', 'Rematch', 'primary'));
       a.push(btn('home', 'New game'));
+      if (this.hl) a.push(btn('hl-stop', `Highlight ${this.hl.i + 1} of ${this.highlights.length} · Stop`, 'primary'));
+      else if (this.highlights.length) a.push(btn('hl-play', `▶ Highlights (${this.highlights.length})`));
       if (this.isHill && this.moves.length) a.push(btn('pgn', this.pgnCopied ? 'PGN copied' : 'Copy PGN'), '<a class="button" href="/hill/" target="_blank" rel="noopener">Open Hill Lab</a>');
     }
     a.push(btn('flip', 'Flip board', 'ghost'));

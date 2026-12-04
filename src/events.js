@@ -1,7 +1,7 @@
 // Pure game logic: turns a Lichess stream update into visual events.
 // No DOM here, so it can be tested in Node.
 
-import { detectTactics, mateKind } from './tactics.js';
+import { attackersOf, detectTactics, mateKind } from './tactics.js';
 
 const FILES = 'abcdefgh';
 
@@ -70,7 +70,11 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
     if (game.isCheckmate()) {
       mate = true;
       const ksq = kingSquare(fen, game.turn());
-      events.push({ type: 'checkmate', square: ksq, winner: color, kind: mateKind(boardFromFen(fen), ksq) });
+      const after = boardFromFen(fen);
+      const kind = mateKind(after, ksq);
+      // Pawn mate: the effect needs the pawn's square (for the spotlight and crown).
+      const pawn = kind === 'pawn' ? attackersOf(after, ksq, color).find((s) => after[s].toLowerCase() === 'p') : undefined;
+      events.push({ type: 'checkmate', square: ksq, winner: color, kind, ...(pawn && { pawn }) });
     } else if (game.inCheck()) {
       events.push({ type: 'check', square: kingSquare(fen, game.turn()), color });
     } else if (game.isStalemate()) {
