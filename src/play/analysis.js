@@ -33,6 +33,7 @@ export const PRESETS = [
   { name: 'Double check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4f6' },
   { name: 'Checkmate', fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', move: 'd8h4' },
   { name: 'Smothered mate', fen: '6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', move: 'g5f7' },
+  { name: 'Castling lost', fen: '4k2r/8/8/8/8/8/8/4R1K1 b k - 0 1', move: 'e8d7' },
   { name: 'Pawn mate', fen: '7k/5K1p/6P1/8/8/8/8/8 w - - 0 1', move: 'g6g7' },
   { name: 'Back-rank mate', fen: '6k1/5ppp/8/8/8/8/8/4R1K1 w - - 0 1', move: 'e1e8' },
   { name: 'King of the Hill', fen: '7k/8/8/8/8/3K4/8/8 w - - 0 1', move: 'd3d4', variant: 'kingOfTheHill' },
@@ -194,7 +195,9 @@ export class AnalysisView {
             <div class="an-lines"></div>
           </section>
           <ol class="movelist an-moves"></ol>
-          <details class="an-presets" open><summary>Test animations</summary><div class="an-preset-grid">${PRESETS.map((p, i) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
+          <details class="an-presets" open><summary>Test animations</summary>
+            <p class="an-testgame"><a class="button primary small" href="#/test-game">▶ Test game</a> <span class="fine">a scripted rated 10+5 game with several tactics, then highlights</span></p>
+            <div class="an-preset-grid">${PRESETS.map((p, i) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
             <p class="fine">Loads a position and plays the move. ▶ after ◀ replays it.</p></details>
         </aside>
       </div>`;

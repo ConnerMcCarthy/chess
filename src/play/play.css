@@ -151,6 +151,16 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .movelist li { padding: 1px 0; }
 .movelist li span { display: inline-block; width: 7ch; }
 .movelist li::marker { color: #5d6a7c; }
+/* replay: click a move, or ⏮ ◀ ▶ ⏭ / arrow keys */
+.moves-box { display: grid; gap: 8px; align-content: start; }
+.movelist span[data-ply] { cursor: pointer; border-radius: 4px; padding: 0 3px; box-sizing: border-box; }
+.movelist span[data-ply]:hover { background: #1f2838; }
+.movelist span.cur { background: #2b5fb8; color: #fff; }
+.game-nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.game-nav:empty { display: none; }
+.game-nav > button { padding: 6px 12px; }
+.game-nav button:disabled { opacity: .4; cursor: default; }
+.game-nav .note { color: var(--muted); font-size: 14px; }
 
 /* ---------- board ---------- */
 .board { position: relative; width: 100%; aspect-ratio: 1; border-radius: 4px; overflow: visible; user-select: none; touch-action: none; cursor: pointer;

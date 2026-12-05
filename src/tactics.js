@@ -116,7 +116,10 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
         const homeRank = enemy === 'w' ? '2' : '7';
         const pawnOk = t(front) !== 'p' || (df !== 0 && front[1] !== homeRank);
         const relativeOk = pawnOk && (bv > VALUE[kind] || attackersOf(board, back, enemy).length === 0);
-        if (t(front) !== 'k' && ['k', 'q', 'r'].includes(t(back)) && (t(back) === 'k' || (bv > fv && relativeOk)) && !attacks(board, front).includes(to)) {
+        // The pinned piece can break the pin by taking the pinner, unless that loses material: a queen pinned to
+        // her king by a defended rook can take it, but gets recaptured.
+        const breaks = attacks(board, front).includes(to) && (!defended || fv <= VALUE[kind]);
+        if (t(front) !== 'k' && ['k', 'q', 'r'].includes(t(back)) && (t(back) === 'k' || (bv > fv && relativeOk)) && !breaks) {
           // Pin: the front piece can't (or shouldn't) move off the line.
           events.push({ type: 'pin', square: to, pinned: front, behind: back, color, pinner: kind, absolute: t(back) === 'k' });
         } else if (['k', 'q', 'r'].includes(t(front)) && t(back) !== 'p' && t(back) !== 'k' && (t(front) === 'k' || (fv > bv && fv > VALUE[kind]))) {

@@ -166,7 +166,7 @@ export class WatchView {
 
   setPosition(fen, lm, effects) {
     if (!fen) return;
-    if (!fen.includes(' ')) fen += ' w - - 0 1';  // TV sometimes sends placement only
+    if (!fen.includes(' ')) fen += ' w';  // TV sometimes sends placement only (no castling field: see castleSides)
     const prev = this.fen;
     this.fen = fen;
     this.lastMove = lm || null;

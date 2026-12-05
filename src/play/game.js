@@ -20,7 +20,7 @@ const END_TEXT = {
   variantEnd: 'King reached the hill', cheat: 'Game over', unknownFinish: 'Game over',
 };
 // Event types from detectTactics: these make up the post-game highlights.
-const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen']);
+const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'uncastled']);
 const HL_DELAY = 4000, HL_STEP = 3300;
 const BANNER = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED', noStart: 'ABORTED' };
 
@@ -35,8 +35,10 @@ const fmtClock = (ms) => {
 };
 
 export class GameView {
-  constructor(root, { api, me, fx, onExit, onRematch }) {
+  // demo: a scripted test game (src/play/testgame.js): watch only, no game buttons.
+  constructor(root, { api, me, fx, onExit, onRematch, demo = false }) {
     this.root = root;
+    this.demo = demo;
     views.add(this);
     this.api = api;
     this.me = me;                // { id, username }
@@ -63,11 +65,13 @@ export class GameView {
     this.hillShown = false;
     this.highlights = [];        // after the game: [{ fen, uci, events }] for every move that made a tactic
     this.hl = null;              // while highlights play: { i }
+    this.view = null;            // replay: number of moves shown when looking back at an earlier position; null = live
     this.error = '';
     this.root.innerHTML = this.template();
     this.board = new Board(this.root.querySelector('.board-host'), { onMove: (uci) => this.userMove(uci) });
     this.fx.getBoard = () => this.board.rect();
     this.root.addEventListener('click', this.onClick = (e) => this.clickAction(e));
+    addEventListener('keydown', this.onKey = (e) => this.key(e));
     this.tick = setInterval(() => this.renderClocks(), 100);
     this.retryMs = 1000;
     this.connect();
@@ -128,6 +132,7 @@ export class GameView {
     clearTimeout(this.hlTimer);
     this.hl = null;
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
+    if (this.onKey) removeEventListener('keydown', this.onKey);
     this.fx.lowTime = 0;
     this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 });
   }
@@ -171,6 +176,8 @@ export class GameView {
     this.clock = { wtime: st.wtime, btime: st.btime, at: performance.now() };
     this.drawOffer = st.wdraw ? 'white' : st.bdraw ? 'black' : null;
 
+    // A new move (or a takeback) while looking back: return to the live position, as on Lichess.
+    if (server.join(' ') !== this.moves.join(' ')) this.view = null;
     const prefixMatches = this.moves.every((mv, i) => server[i] === mv);
     if (initial || !prefixMatches || server.length < this.moves.length) {
       // First load, takeback, or our optimistic move was rejected: rebuild quietly.
@@ -223,7 +230,7 @@ export class GameView {
 
   // ---------- outgoing ----------
   async userMove(uci) {
-    if (this.status !== 'started') return;
+    if (this.status !== 'started' || this.view !== null) return;
     // Show it immediately (with effects), then tell Lichess.
     if (!this.playMove(uci, true)) return;
     this.renderBoard();
@@ -241,9 +248,12 @@ export class GameView {
   }
 
   async clickAction(e) {
+    const ply = e.target.closest('[data-ply]');
+    if (ply) { this.goto(Number(ply.dataset.ply)); return; }
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
+    if (this.demo && act === 'rematch') { this.onRematch(); return; }   // starts the next test game on this screen
     if (act === 'here') { this.error = ''; this.connect(); this.renderPanel(); return; }
     const run = async (fn) => {
       try { await fn(); this.error = ''; } catch (err) { this.error = err.message; }
@@ -257,6 +267,10 @@ export class GameView {
     else if (act === 'draw') await run(() => this.api.draw(this.id, true));
     else if (act === 'draw-no') await run(() => this.api.draw(this.id, false));
     else if (act === 'claim') await run(() => this.api.claimVictory(this.id));
+    else if (act === 'nav') {
+      const cur = this.view ?? this.moves.length;
+      this.goto({ first: 0, prev: cur - 1, next: cur + 1, last: this.moves.length }[b.dataset.to]);
+    }
     else if (act === 'hl-play') this.startHighlights();
     else if (act === 'hl-stop') this.stopHighlights();
     else if (act === 'flip') { this.flipped = !this.flipped; this.renderBoard(true); this.renderPlayers(); }
@@ -287,6 +301,48 @@ export class GameView {
     this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text });
   }
 
+  // ---------- replay ----------
+  // The position after the first n moves (fresh each time: moves are few and this only runs on a click or key).
+  positionAt(n) {
+    const chess = this.newPosition();
+    for (const uci of this.moves.slice(0, n)) if (!this.applyUci(chess, uci)) break;
+    return chess;
+  }
+
+  // Show the position after n moves; the last one is the live game. Stepping forward one move replays its effects.
+  goto(n) {
+    this.stopHighlights();
+    const cur = this.view ?? this.moves.length;
+    n = Math.max(0, Math.min(this.moves.length, n));
+    if (n === cur) return;
+    this.view = n === this.moves.length ? null : n;
+    this.fx.clear();   // effects still running belong to the position we're leaving
+    this.renderBoard();
+    this.renderPanel();
+    if (n === cur + 1) {
+      const pos = this.positionAt(n - 1), beforeFen = pos.fen(), m = this.applyUci(pos, this.moves[n - 1]);
+      if (m) for (const ev of analyzeMove(beforeFen, pos.fen(), m.from + m.to + (m.promotion || ''), Chess)) this.fx.play(ev);
+    }
+  }
+
+  // "12. Nf3" or "12… Nc6" for the move that makes ply n.
+  plyName(n) {
+    const startNo = this.initialFen ? Number(this.initialFen.split(' ')[5]) || 1 : 1;
+    const k = n - 1 + (this.initialFen && this.initialFen.split(' ')[1] === 'b' ? 1 : 0);
+    return `${startNo + Math.floor(k / 2)}${k % 2 ? '…' : '.'} ${this.chess.history()[n - 1] || ''}`;
+  }
+
+  key(e) {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const cur = this.view ?? this.moves.length;
+    if (e.key === 'ArrowLeft') this.goto(cur - 1);
+    else if (e.key === 'ArrowRight') this.goto(cur + 1);
+    else if (e.key === 'ArrowUp' || e.key === 'Home') this.goto(0);
+    else if (e.key === 'ArrowDown' || e.key === 'End') this.goto(this.moves.length);
+    else return;
+    e.preventDefault();
+  }
+
   // ---------- highlights ----------
   // Replay the game's moves (the only thing taken from Lichess) and run our own tactic detection on each,
   // for both sides and every tactic type, whether or not the effect showed during the game.
@@ -305,6 +361,7 @@ export class GameView {
   startHighlights() {
     clearTimeout(this.hlTimer);
     if (!this.highlights.length || this.status === 'started') return;
+    this.view = null;
     this.showHighlight(0);
   }
 
@@ -358,7 +415,10 @@ export class GameView {
         <aside class="side">
           <div class="status-line"></div>
           <div class="actions"></div>
-          <ol class="movelist"></ol>
+          <div class="moves-box">
+            <ol class="movelist"></ol>
+            <div class="game-nav"></div>
+          </div>
         </aside>
       </div>`;
   }
@@ -369,11 +429,13 @@ export class GameView {
   }
 
   renderBoard() {
-    const mine = this.status === 'started' ? this.myColor : null;
+    const mine = this.status === 'started' && !this.demo ? this.myColor : null;
     const h = this.hl && this.highlights[this.hl.i];
     if (h) {
       const pos = this.is960 ? new Chess960(Chess, h.fen) : new Chess(h.fen);
       this.board.set({ chess: pos, orientation: this.orientation, lastMove: h.uci, movable: null, hill: this.isHill });
+    } else if (this.view !== null) {
+      this.board.set({ chess: this.positionAt(this.view), orientation: this.orientation, lastMove: this.moves[this.view - 1], movable: null, hill: this.isHill });
     } else {
       this.board.set({ chess: this.chess, orientation: this.orientation, lastMove: this.moves.at(-1), movable: mine, hill: this.isHill });
     }
@@ -432,12 +494,12 @@ export class GameView {
       if (my && this.winner) status = (this.winner === my ? 'You won · ' : 'You lost · ') + (END_TEXT[this.status] || this.status);
     }
     const variantName = this.full?.variant?.key && this.full.variant.key !== 'standard' ? `${esc(this.full.variant.name)} · ` : '';
-    const info = this.full ? `${variantName}${esc(this.full.speed || '')} ${this.full.clock ? `${this.full.clock.initial / 60000}+${this.full.clock.increment / 1000}` : ''} ${this.full.rated ? '· rated' : '· casual'}` : '';
+    const info = this.demo ? `Test game · ${esc(this.demo)} · not on Lichess` : this.full ? `${variantName}${esc(this.full.speed || '')} ${this.full.clock ? `${this.full.clock.initial / 60000}+${this.full.clock.increment / 1000}` : ''} ${this.full.rated ? '· rated' : '· casual'}` : '';
     this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div><div class="info">${info}</div>${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}${this.reconnecting && !this.elsewhere ? '<div class="info">Reconnecting to Lichess…</div>' : ''}${this.elsewhere ? '<div class="info">Lichess only lets one tab follow a game, so this one paused. <button data-act="here" class="primary small">Play here</button></div>' : ''}`;
 
     const btn = (act, label, cls = '') => `<button data-act="${act}" class="${cls}">${label}</button>`;
     const a = [];
-    if (started && my) {
+    if (started && my && !this.demo) {
       if (this.moves.length < 2) a.push(btn('abort', 'Abort'));
       else a.push(btn('resign', this.confirmResign ? 'Click again to resign' : 'Resign', this.confirmResign ? 'danger' : ''));
       const oppColor = my === 'white' ? 'black' : 'white';
@@ -452,7 +514,7 @@ export class GameView {
     }
     if (!started) {
       if (my && this.full?.clock) a.push(btn('rematch', 'Rematch', 'primary'));
-      a.push(btn('home', 'New game'));
+      a.push(btn('home', this.demo ? 'Back to analysis' : 'New game'));
       if (this.hl) a.push(btn('hl-stop', `Highlight ${this.hl.i + 1} of ${this.highlights.length} · Stop`, 'primary'));
       else if (this.highlights.length) a.push(btn('hl-play', `▶ Highlights (${this.highlights.length})`));
       if (this.isHill && this.moves.length) a.push(btn('pgn', this.pgnCopied ? 'PGN copied' : 'Copy PGN'), '<a class="button" href="/hill/" target="_blank" rel="noopener">Open Hill Lab</a>');
@@ -464,12 +526,24 @@ export class GameView {
     const hist = this.chess.history();
     const startNo = this.initialFen ? Number(this.initialFen.split(' ')[5]) || 1 : 1;
     const blackFirst = this.initialFen && this.initialFen.split(' ')[1] === 'b';
+    // Each move is clickable: data-ply = number of moves played once it's on the board.
+    const shown = this.view ?? hist.length;
+    const mv = (i) => (i < hist.length ? `<span data-ply="${i + 1}" class="${i + 1 === shown ? 'cur' : ''}">${esc(hist[i])}</span>` : '<span></span>');
     const items = [];
     let i = 0, n = startNo;
-    if (blackFirst && hist.length) { items.push(`<li value="${n}"><span>…</span><span>${esc(hist[0])}</span></li>`); i = 1; n++; }
-    for (; i < hist.length; i += 2, n++) items.push(`<li value="${n}"><span>${esc(hist[i])}</span><span>${esc(hist[i + 1] || '')}</span></li>`);
+    if (blackFirst && hist.length) { items.push(`<li value="${n}"><span>…</span>${mv(0)}</li>`); i = 1; n++; }
+    for (; i < hist.length; i += 2, n++) items.push(`<li value="${n}">${mv(i)}${mv(i + 1)}</li>`);
     const list = this.root.querySelector('.movelist');
     list.innerHTML = items.join('');
-    list.scrollTop = list.scrollHeight;
+    if (this.view === null) list.scrollTop = list.scrollHeight;
+    else list.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+
+    // ⏮ ◀ ▶ ⏭, and a way back to the game while looking at an earlier move.
+    const nav = this.root.querySelector('.game-nav');
+    const end = this.moves.length;
+    const nb = (to, label, title, off) => `<button data-act="nav" data-to="${to}" title="${title}" ${off ? 'disabled' : ''}>${label}</button>`;
+    nav.innerHTML = !end ? '' : nb('first', '⏮', 'First move (↑)', shown === 0) + nb('prev', '◀', 'Back (←)', shown === 0)
+      + nb('next', '▶', 'Forward (→)', shown === end) + nb('last', '⏭', 'Latest move (↓)', shown === end)
+      + (this.view !== null ? `<span class="note">${shown === 0 ? 'Start position' : `After ${esc(this.plyName(shown))}`}${started ? ' · <button data-act="nav" data-to="last" class="primary small">Back to game</button>' : ''}</span>` : '');
   }
 }

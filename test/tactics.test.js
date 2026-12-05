@@ -162,3 +162,26 @@ test('no pin on the home-rank pawn in front of the corner rook (fianchetto)', ()
   // Black fianchetto against White's g2 / b2 pawns.
   assert.deepEqual(tactics('rn1qkbnr/pbpppppp/1p6/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 1 2', 'b7'), []);
 });
+
+test('smothered mate event carries the knight, its jump and the walls', () => {
+  const ev = analyzeMove('6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', '6rk/5Npp/8/8/8/8/8/6K1 b - - 0 1', 'g5f7', Chess).find((e) => e.type === 'checkmate');
+  assert.equal(ev.kind, 'smothered');
+  assert.equal(ev.knight, 'f7');
+  assert.equal(ev.knightFrom, 'g5');
+  assert.deepEqual(ev.walls.sort(), ['g7', 'g8', 'h7']);
+});
+
+test('pin: a queen pinned to her king by a defended rook (taking it loses the queen)', () => {
+  const ev = tactics('4k3/8/4q3/8/8/8/8/R3R1K1 b - - 0 1', 'e1');
+  assert.deepEqual(types(ev), ['pin']);
+  assert.equal(ev[0].pinned, 'e6'); assert.equal(ev[0].behind, 'e8'); assert.equal(ev[0].absolute, true);
+  // Undefended rook: the queen just takes it, so no pin.
+  assert.deepEqual(tactics('4k3/8/4q3/8/8/8/8/4R1K1 b - - 0 1', 'e1'), []);
+  // A rook pinned by a defended rook can take it for an even trade: not a pin.
+  assert.deepEqual(tactics('4k3/8/4r3/8/8/8/8/R3R1K1 b - - 0 1', 'e1'), []);
+});
+
+test('skewer: rook checks the king with the queen behind it', () => {
+  assert.deepEqual(types(tactics('R3k2q/8/8/8/8/8/8/6K1 b - - 0 1', 'a8')), ['skewer']);
+  assert.deepEqual(types(tactics('4q3/8/8/4k3/8/8/8/4R1K1 b - - 0 1', 'e1')), ['skewer']);
+});

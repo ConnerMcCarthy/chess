@@ -62,6 +62,14 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
 
   if (lm.length === 5) events.push({ type: 'promotion', square: to, color, piece: lm[4] });
 
+  // Forced to go uncastled: a check drove the king out while it could still castle, so castling is gone for good.
+  if (kind === 'k' && !castled) {
+    const sides = castleSides(prevFen, before, color, from);
+    let wasInCheck = false;
+    if (sides.length) try { wasInCheck = new Chess(withoutCastling(prevFen)).inCheck(); } catch { /* bad FEN */ }
+    if (wasInCheck) events.push({ type: 'uncastled', color, from, to, lost: sides.map((side) => (side === 'k' ? 'g' : 'c') + from[1]) });
+  }
+
   // Check / mate / stalemate from the resulting position. Castling rights are dropped: chess.js can't read
   // Chess960 ones, and they don't matter for check or mate.
   let mate = false;
@@ -74,7 +82,20 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
       const kind = mateKind(after, ksq);
       // Pawn mate: the effect needs the pawn's square (for the spotlight and crown).
       const pawn = kind === 'pawn' ? attackersOf(after, ksq, color).find((s) => after[s].toLowerCase() === 'p') : undefined;
-      events.push({ type: 'checkmate', square: ksq, winner: color, kind, ...(pawn && { pawn }) });
+      // Smothered mate: the knight's square (and where it jumped from, if it just moved), and the king's own
+      // pieces around it (the walls).
+      let smother;
+      if (kind === 'smothered') {
+        const knight = attackersOf(after, ksq, color).find((s) => after[s].toLowerCase() === 'n');
+        const [kf, kr] = [FILES.indexOf(ksq[0]), Number(ksq[1])];
+        const walls = [];
+        for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) {
+          const f = kf + df, r = kr + dr;
+          if ((df || dr) && f >= 0 && f < 8 && r >= 1 && r <= 8 && after[FILES[f] + r]) walls.push(FILES[f] + r);
+        }
+        smother = { knight, walls, ...(knight === to && { knightFrom: from }) };
+      }
+      events.push({ type: 'checkmate', square: ksq, winner: color, kind, ...(pawn && { pawn }), ...smother });
     } else if (game.inCheck()) {
       events.push({ type: 'check', square: kingSquare(fen, game.turn()), color });
     } else if (game.isStalemate()) {
@@ -87,6 +108,31 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
     try { events.push(...detectTactics(boardFromFen(fen), to, { before, from })); } catch { /* ignore */ }
   }
   return events;
+}
+
+// Which sides ('k', 'q') could `color` still castle to before the move, with the king on `kingSq`?
+// From the FEN's castling field (KQkq, or Chess960's file letters) when it has one. Lichess's game stream and TV
+// feed send only the board and side to move: then assume standard castling if king and rook are still at home.
+export function castleSides(fen, board, color, kingSq) {
+  const field = fen.split(' ')[2];
+  const home = color === 'w' ? '1' : '8';
+  if (kingSq[1] !== home) return [];
+  const own = (ch) => (color === 'w' ? ch === ch.toUpperCase() : ch === ch.toLowerCase());
+  const sides = new Set();
+  if (field !== undefined) {
+    for (const ch of field === '-' ? '' : field) {
+      if (!/[a-h]/i.test(ch) && !/[kq]/i.test(ch)) continue;
+      if (!own(ch)) continue;
+      const c = ch.toLowerCase();
+      if (c === 'k' || c === 'q') sides.add(c);
+      else sides.add(FILES.indexOf(c) > FILES.indexOf(kingSq[0]) ? 'k' : 'q');   // Chess960 rook file
+    }
+  } else if (kingSq[0] === 'e') {
+    const rook = color === 'w' ? 'R' : 'r';
+    if (board['h' + home] === rook) sides.add('k');
+    if (board['a' + home] === rook) sides.add('q');
+  }
+  return [...sides];
 }
 
 export function withoutCastling(fen) {

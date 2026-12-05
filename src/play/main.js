@@ -4,6 +4,7 @@ import { getToken, login, logout, handleRedirect } from './auth.js';
 import { GameView } from './game.js';
 import { WatchView, TV_NAMES } from './watch.js';
 import { AnalysisView } from './analysis.js';
+import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
@@ -95,6 +96,7 @@ streamPanel.addEventListener('change', (e) => {
 
 // What are we doing right now?
 function currentStatus() {
+  if (game?.demo) return { state: 'idle' };   // a test game isn't something to show on stream
   if (game?.full) {
     const f = game.full;
     const oppSide = game.myColor === 'white' ? f.black : f.white;
@@ -178,6 +180,11 @@ function route() {
     return;
   }
   analysis?.close(); analysis = null;
+  if (/^#\/test-game\b/.test(h)) {
+    watch?.close(); watch = null;
+    startTestGame();
+    return;
+  }
   if ((tv || one) && !play) {
     game?.close(); game = null;   // a running search carries on: watch TV while you wait for an opponent
     if (!watch) watch = new WatchView(app, { onExit: goHome, seekHtml: watchSeekHtml });
@@ -197,6 +204,21 @@ function route() {
   }
 }
 const inView = () => game || watch || analysis;
+
+// Test game (Test game button on the analysis board): a scripted rated 10+5 game on the real game screen.
+// Each run, and each Rematch, plays the next of TEST_GAMES.
+let testRun = 0;
+function startTestGame() {
+  const t = TEST_GAMES[testRun++ % TEST_GAMES.length];
+  const player = me || { id: 'you', username: 'You' };
+  game?.close();
+  game = new GameView(app, {
+    api: new TestApi(t, player), me: player, fx, demo: t.name,
+    onExit: () => { location.hash = '#/analysis'; },
+    onRematch: async () => startTestGame(),
+  });
+  game.open('test');
+}
 const goHome = () => { location.hash = ''; };
 
 // ---------- event stream: games starting, challenges ----------

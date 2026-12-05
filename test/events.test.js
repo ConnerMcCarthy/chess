@@ -48,3 +48,17 @@ test('demo games are legal and trigger their intended effects', () => {
   const types = DEMO_GAMES.flatMap((g) => play(g.fen, g.moves).flat());
   for (const t of ['capture', 'check', 'checkmate', 'castle', 'promotion']) assert.ok(types.includes(t), t);
 });
+
+test('castling lost: a check drives out a king that could still castle', () => {
+  const types = (before, after, lm) => analyzeMove(before, after, lm, Chess).map((e) => e.type);
+  // Rook check on the e-file, Black could still castle short.
+  const ev = analyzeMove('4k2r/8/8/8/8/8/8/4R1K1 b k - 0 1', '7r/3k4/8/8/8/8/8/4R1K1 w - - 1 2', 'e8d7', Chess).find((e) => e.type === 'uncastled');
+  assert.deepEqual(ev.lost, ['g8']);
+  // Already lost the right: nothing.
+  assert.ok(!types('4k2r/8/8/8/8/8/8/4R1K1 b - - 0 1', '7r/3k4/8/8/8/8/8/4R1K1 w - - 1 2', 'e8d7').includes('uncastled'));
+  // Not in check: a voluntary king walk isn't "forced".
+  assert.ok(!types('4k2r/8/8/8/8/8/8/R5K1 b k - 0 1', '7r/3k4/8/8/8/8/8/R5K1 w - - 1 2', 'e8d7').includes('uncastled'));
+  // Lichess stream FENs have no castling field: inferred from king and rooks at home.
+  const lichess = analyzeMove('r3k2r/8/8/8/8/8/8/4R1K1 b', 'r6r/3k4/8/8/8/8/8/4R1K1 w', 'e8d7', Chess).find((e) => e.type === 'uncastled');
+  assert.deepEqual(lichess.lost.sort(), ['c8', 'g8']);
+});
