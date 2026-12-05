@@ -51,7 +51,7 @@ const soundBtn = $('#sound-toggle'), soundPanel = $('#sound-panel');
 const soundSet = $('#sound-set'), soundVol = $('#sound-vol');
 soundSet.innerHTML = SOUND_SETS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
 const showSound = () => {
-  soundBtn.textContent = sound.set === 'off' ? '🔇 Sound' : '🔊 Sound';
+  soundBtn.innerHTML = `${sound.set === 'off' ? '🔇' : '🔊'}<span class="lbl"> Sound</span>`;
   soundSet.value = sound.set;
   soundVol.value = Math.round(sound.volume * 100);
   soundVol.disabled = sound.set === 'off';
@@ -515,7 +515,7 @@ function renderLoggedOut() {
   app.innerHTML = `
     <section class="hero">
       <h1>Play Lichess with effects</h1>
-      <p>Your Lichess games, on a board that reacts: capture bursts, check pulses, checkmate shockwaves. Built to look good on a vertical stream.</p>
+      <p>Your Lichess games, on a board that reacts: capture bursts, check pulses, checkmate shockwaves. ${__PUBLIC__ ? 'Play or watch top games live, with Tactic Bingo on the side.' : 'Built to look good on a vertical stream.'}</p>
       ${notice ? `<p class="error">${esc(notice)}</p>` : ''}
       <button id="login" class="primary big">Log in with Lichess</button>
       <p class="fine">You'll approve access on lichess.org. This site only asks to play games for you, and you can revoke it anytime in your Lichess settings.</p>

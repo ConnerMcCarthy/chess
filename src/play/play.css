@@ -259,3 +259,40 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .who .mat img { width: 1.05em; height: 1.05em; filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35)); }
 .who .mat-group img + img { margin-left: -0.55em; }
 .who .mat b { color: #b6c2d2; font-weight: 700; font-size: 0.9em; margin-left: 0.15em; }
+
+/* ---------- public site (chesseffects.app) ----------
+   The private site lines everything up for an OBS crop (home pinned to the board's width, sidebar pushed right).
+   The public one gets an ordinary centred layout instead, tuned for desktop and phone. */
+html.public main { width: min(1240px, 100%); }
+html.public .home { grid-template-columns: minmax(0, 880px); }
+html.public .cards:empty { display: none; }
+html.public .logged-out-watch { margin-top: 8px; }
+@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
+  html.public .home { grid-template-columns: minmax(0, 880px); }
+  html.public .game:not(.with-bingo) { column-gap: 28px;
+    --board: min(calc(100vw - 420px), calc((100vh - 96px) / 1.27));
+    grid-template-columns: var(--board) 340px; }
+  html.public .side { left: 0; }
+}
+@media (max-width: 640px) {
+  html.public .topbar { padding: 8px 10px; gap: 6px 8px; flex-wrap: nowrap; }
+  html.public .brand { font-size: 16px; white-space: nowrap; }
+  html.public nav { gap: 10px; font-size: 15px; flex: 0 1 auto; min-width: 0; margin-left: 4px; }
+  html.public .look-menu { margin-left: auto; }
+  html.public .topbar:has(#user-slot:not(:empty)) { flex-wrap: wrap; }
+  html.public .hdr-menu > button { padding: 4px 7px; font-size: 15px; }
+  html.public #user-slot:empty { display: none; }
+  html.public .hdr-menu .lbl { display: none; }
+  html.public .sound-panel { position: fixed; left: 12px; right: 12px; top: 52px; width: auto; }
+  html.public #user-slot { width: 100%; justify-content: space-between; font-size: 14px; }
+  html.public #user-slot button { padding: 4px 10px; font-size: 13px; }
+  html.public main { padding: 10px 12px 16px; }
+  html.public .hero { padding: 4vh 0 22px; }
+  html.public .hero p { font-size: 16px; }
+  html.public .panel { padding: 14px; }
+  html.public .tv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  html.public .form input[name=user] { flex-basis: 100%; }
+  html.public .form button { flex: 1; }
+  html.public .game { gap: 12px; }
+  html.public .game-nav > button { flex: 1 1 auto; }
+}

@@ -129,6 +129,8 @@ This repo's `dist/` is the root of **chess.connermccarthy.com** (static nginx, c
 
 To deploy: `npm run build` (it clears and rebuilds `dist/`, which nginx serves directly). The play site's JS/CSS file names are content-hashed and the pages are sent `no-cache`, so visitors always get the current version. After changing the nginx file: `sudo cp deploy/chess.connermccarthy.com.nginx /etc/nginx/sites-available/chess.connermccarthy.com && sudo nginx -t && sudo systemctl reload nginx`.
 
+The public site, chesseffects.app, is a second checkout at `~/chess-webapp-public` built with `npm run build:public` (no OBS overlays, Stream menu or Hill Lab; `html.public` gets an ordinary centred desktop and phone layout instead of the stream-crop one). To update it after pushing to main: `~/chess-webapp-public/deploy/update-public.sh`. Its nginx config is `deploy/chesseffects.app.nginx`.
+
 The site sends cross-origin isolation headers (COOP/COEP) because Hill Lab's threaded Stockfish needs them. Anything new loaded from another site must allow CORS or send `Cross-Origin-Resource-Policy`.
 
 ## Files
