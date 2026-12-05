@@ -5,6 +5,7 @@
 //   dist/overlay/index.html        the OBS overlay (one self-contained file)
 //   dist/overlay/setup/index.html  URL builder + preview
 //   dist/overlay/status/index.html "what I'm doing" overlay (fed by server/status-relay.mjs)
+//   dist/overlay/bingo/index.html  Tactic Bingo overlay (follows the same status relay)
 //   dist/chess-fx.html             same overlay, for use as an OBS "Local file"
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, rmSync } from 'node:fs';
@@ -23,6 +24,11 @@ writeFileSync('dist/chess-fx.html', overlay);
 writeFileSync('dist/overlay/index.html', overlay);
 copyFileSync('src/site/setup.html', 'dist/overlay/setup/index.html');
 copyFileSync('src/site/status.html', 'dist/overlay/status/index.html');
+
+// ----- tactic bingo overlay (one file) -----
+mkdirSync('dist/overlay/bingo', { recursive: true });
+const bingoJs = (await build({ entryPoints: ['src/bingo.js'], bundle: true, format: 'esm', minify: true, write: false, target: 'chrome103' })).outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+writeFileSync('dist/overlay/bingo/index.html', readFileSync('src/site/bingo.html', 'utf8').replace('/*BUNDLE*/', () => bingoJs));
 
 // ----- play site -----
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10);

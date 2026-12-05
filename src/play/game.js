@@ -298,13 +298,14 @@ export class GameView {
     const w = this.winner === 'white' ? 'w' : this.winner === 'black' ? 'b' : null;
     let text = BANNER[this.status] || 'GAME OVER';
     if (this.winner && this.myColor) text = this.winner === this.myColor ? 'VICTORY' : text;
+    const sub = this.winner === 'white' ? 'WHITE WINS' : this.winner === 'black' ? 'BLACK WINS' : null;
     if (this.status === 'outoftime') {
       // The flagged side: the loser, or (a draw on time against bare material) whoever was to move.
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.chess.turn();
-      this.fx.play({ type: 'timeout', winner: w, square: kingSquare(this.chess.fen(), flagged), text: text === BANNER.outoftime ? 'TIME OUT!' : text });
+      this.fx.play({ type: 'timeout', winner: w, square: kingSquare(this.chess.fen(), flagged), text: text === BANNER.outoftime ? 'TIME OUT!' : text, sub });
       return;
     }
-    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text });
+    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }) });
   }
 
   // ---------- replay ----------
@@ -466,8 +467,13 @@ export class GameView {
   clockMs(color) {
     if (!this.clock) return null;
     const base = color === 'white' ? this.clock.wtime : this.clock.btime;
-    const running = this.status === 'started' && this.moves.length >= 2 && this.chess.turn() === color[0];
-    return running ? base - (performance.now() - this.clock.at) : base;
+    return this.clockRunning(color) ? base - (performance.now() - this.clock.at) : base;
+  }
+
+  // A clock runs for the side to move once both have moved, and stops the moment the game ends: on Lichess's
+  // end message, or already on the final move when the position itself ends it (mate, stalemate, dead draw).
+  clockRunning(color) {
+    return this.status === 'started' && this.moves.length >= 2 && this.chess.turn() === color[0] && !this.chess.isGameOver();
   }
 
   renderClocks() {
@@ -478,7 +484,7 @@ export class GameView {
       const c = el.dataset.color;
       const ms = this.clockMs(c);
       el.textContent = fmtClock(ms);
-      const running = this.status === 'started' && this.moves.length >= 2 && this.chess.turn() === c[0];
+      const running = this.clockRunning(c);
       el.classList.toggle('running', running);
       el.classList.toggle('low', ms != null && ms <= low);
     }

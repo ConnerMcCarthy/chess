@@ -110,10 +110,10 @@ test('stalemate carries the king and the squares it cannot go to', () => {
 
 test('watched games: fast speeds pulse only when both players are low', async () => {
   const { watchLowLevel } = await import('../src/events.js');
-  assert.equal(watchLowLevel(3000, 7000, 'white', 'ultraBullet'), 0);    // only one under 5s
-  assert.ok(watchLowLevel(3000, 4000, 'black', 'ultraBullet') > 0);      // both under 5s
-  assert.equal(watchLowLevel(4000, 12000, 'white', 'bullet'), 0);        // bullet: both under 10s
-  assert.ok(watchLowLevel(9000, 8000, 'white', 'bullet') > 0);
+  assert.equal(watchLowLevel(2000, 4000, 'white', 'ultraBullet'), 0);    // only one under 3s
+  assert.ok(watchLowLevel(2000, 2900, 'black', 'ultraBullet') > 0);      // both under 3s
+  assert.equal(watchLowLevel(4000, 6000, 'white', 'bullet'), 0);         // bullet: both under 5s
+  assert.ok(watchLowLevel(4900, 4000, 'white', 'bullet') > 0);
   assert.ok(watchLowLevel(8000, 60000, 'white', 'blitz') > 0);           // blitz: side to move
   assert.equal(watchLowLevel(8000, 60000, 'black', 'blitz'), 0);
 });
@@ -124,4 +124,11 @@ test('positionOver: mate, stalemate and dead draws end the game', async () => {
   assert.equal(positionOver('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', Chess), true);                               // stalemate
   assert.equal(positionOver('8/8/4k3/8/8/4K3/8/8 w - - 0 1', Chess), true);                                // bare kings
   assert.equal(positionOver('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', Chess), false);
+});
+
+test('positionOver without a known turn: only checkmate counts', async () => {
+  const { positionOver } = await import('../src/events.js');
+  assert.equal(positionOver('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR', Chess, { turnKnown: false }), true);    // fool's mate
+  assert.equal(positionOver('7k/5Q2/6K1/8/8/8/8/8', Chess, { turnKnown: false }), false);                              // stalemate: unsure
+  assert.equal(positionOver('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', Chess, { turnKnown: false }), false);
 });

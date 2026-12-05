@@ -90,12 +90,34 @@ export class WatchView {
     this.baseOrientation = this.source.color || 'white';
     this.error = '';
     this.hillShown = false;
+    this.guessed = false;        // ended on a guessed time out, before (or without) Lichess saying so
     if (this.fx) this.fx.lowTime = 0;
+  }
+
+  // The TV feed never says how a game ended (resign, time, draw): it just moves on to the next game. So follow the
+  // featured game's own public stream on the side, for its final message only; positions still come from the feed.
+  async watchEnd(id) {
+    this.endAbort?.abort();
+    const ctl = (this.endAbort = new AbortController());
+    try {
+      const res = await fetch(`${HOST}/api/stream/game/${encodeURIComponent(id)}`, { signal: ctl.signal });
+      if (!res.ok) return;
+      await readNdjson(res, (m) => {
+        const st = typeof m.status === 'string' ? m.status : m.status?.name;
+        if (!st || st === 'started' || st === 'created' || this.endAbort !== ctl || this.gameId !== id || !this.fen) return;
+        // The final move can come with the result: show it first, so a mate is seen from the position.
+        if (m.fen && m.fen.split(' ')[0] !== this.fen.split(' ')[0]) this.setPosition(m.fen, m.lastMove || null, false);
+        this.ended(st, m.winner);
+        this.render();
+      });
+    } catch { /* aborted, or the side stream failed: the game just ends without its banner */ }
   }
 
   close() {
     this.abort?.abort();
     this.abort = null;
+    this.endAbort?.abort();
+    this.endAbort = null;
     clearInterval(this.tick);
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     if (this.fx) { this.fx.lowTime = 0; this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 }); }
@@ -137,6 +159,7 @@ export class WatchView {
       const w = d.players?.find((p) => p.color === 'white'), b = d.players?.find((p) => p.color === 'black');
       this.clock = w?.seconds != null ? { wc: w.seconds, bc: b?.seconds, at: performance.now() } : null;
       this.setPosition(d.fen, null, false);
+      this.watchEnd(d.id);
       return;
     }
     if (m.t === 'fen') { this.update(m.d); return; }
@@ -159,6 +182,8 @@ export class WatchView {
   }
 
   update(d) {
+    // A move after a guessed time out: the guess was wrong (just lag), so the game is back on.
+    if (this.guessed && d.lm && d.fen !== this.fen) { this.guessed = false; this.status = 'started'; this.winner = null; }
     if (typeof d.wc === 'number') this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
     const effects = !!this.fen && !!d.lm && d.fen !== this.fen;
     this.setPosition(d.fen, d.lm, effects);
@@ -171,7 +196,7 @@ export class WatchView {
     const prev = this.fen;
     this.fen = fen;
     this.lastMove = lm || null;
-    this.over = turnKnown && positionOver(fen, Chess);   // mate, stalemate or a dead draw: no low-clock pulse from here on
+    this.over = positionOver(fen, Chess, { turnKnown });   // mate, stalemate or a dead draw: no low-clock pulse from here on
     if (effects && this.fx) {
       const kingTo = lm.slice(2, 4), mover = boardFromFen(prev)[lm.slice(0, 2)];
       if (this.variant === 'kingOfTheHill' && mover?.toLowerCase() === 'k' && HILL.includes(kingTo)) {
@@ -187,6 +212,11 @@ export class WatchView {
   }
 
   ended(status, winner) {
+    if (this.guessed) {
+      // Lichess confirms (or corrects) a guessed time out: take its result, without replaying the animation.
+      this.guessed = false; this.status = status; this.winner = winner || null;
+      return;
+    }
     if (this.status !== 'started') return;
     this.status = status;
     this.winner = winner || null;
@@ -198,13 +228,14 @@ export class WatchView {
       return;
     }
     const w = winner === 'white' ? 'w' : winner === 'black' ? 'b' : null;
+    const sub = winner === 'white' ? 'WHITE WINS' : winner === 'black' ? 'BLACK WINS' : null;
     if (status === 'outoftime') {
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.turn()[0];
-      this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged) });
+      this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged), sub });
       return;
     }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
-    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text });
+    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(status === 'resign' && { sub }) });
   }
 
   click(e) {
@@ -217,10 +248,16 @@ export class WatchView {
   // ---------- rendering ----------
   turn() { return (this.fen?.split(' ')[1] || 'w') === 'w' ? 'white' : 'black'; }
 
+  // Runs for the side to move; stops at the game's end, including a finished position before Lichess says so.
+  clockRunning(color) {
+    return this.status === 'started' && this.turn() === color && !!this.fen && !!this.lastMove && !this.over && !this.hillShown;
+  }
+
   clockMs(color) {
     if (!this.clock) return null;
+    if (this.status === 'outoftime' && this.winner && this.winner !== color) return 0;   // the flag fell
     const base = (color === 'white' ? this.clock.wc : this.clock.bc) * 1000;
-    const running = this.status === 'started' && this.turn() === color && this.fen && this.lastMove;
+    const running = this.clockRunning(color);
     return running ? base - (performance.now() - this.clock.at) : base;
   }
 
@@ -231,14 +268,27 @@ export class WatchView {
     return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(p.name || '…')}</span>${rating}</div><div class="clock" data-color="${color}">–</div>`;
   }
 
+  // Lichess doesn't always tell TV viewers that a flag fell. If the player to move has been at 0:00 for a second
+  // with no move coming in, and the other player still has at least a second, call it a time out ourselves.
+  guessTimeout() {
+    if (this.status !== 'started' || !this.lastMove || this.over || this.hillShown) return;
+    const mover = this.turn(), other = mover === 'white' ? 'black' : 'white';
+    const left = this.clockMs(mover), spare = this.clockMs(other);
+    if (left == null || spare == null || left > -1000 || spare < 1000) return;
+    this.ended('outoftime', other);
+    this.guessed = true;
+    this.render();
+  }
+
   renderClocks() {
+    this.guessTimeout();
     const tvSpeed = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', ultraBullet: 'ultraBullet' }[this.source.tv];
     const speed = this.tc ? speedOf(this.tc.limit, this.tc.increment) : tvSpeed;
     const low = lowClockMs(speed);
     for (const el of this.root.querySelectorAll('.clock')) {
       const c = el.dataset.color, ms = this.clockMs(c);
       el.textContent = fmtClock(ms);
-      const running = this.status === 'started' && this.turn() === c && !!this.lastMove;
+      const running = this.clockRunning(c);
       el.classList.toggle('running', running);
       el.classList.toggle('low', ms != null && ms <= low);
     }

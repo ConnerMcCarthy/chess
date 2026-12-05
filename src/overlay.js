@@ -94,12 +94,13 @@ function handleLine(msg) {
     const winner = msg.winner === 'white' ? 'w' : msg.winner === 'black' ? 'b' : null;
     let text = END_TEXT[st] || 'GAME OVER';
     if (myColor && msg.winner) text = msg.winner === myColor ? 'VICTORY' : text;
+    const sub = msg.winner === 'white' ? 'WHITE WINS' : msg.winner === 'black' ? 'BLACK WINS' : null;
     if (st === 'outoftime') {
       const flagged = winner ? (winner === 'w' ? 'b' : 'w') : (prevFen.split(' ')[1] || 'w');
-      fx.play({ type: 'timeout', winner, square: kingSquare(prevFen, flagged), text: text === END_TEXT.outoftime ? 'TIME OUT!' : text });
+      fx.play({ type: 'timeout', winner, square: kingSquare(prevFen, flagged), text: text === END_TEXT.outoftime ? 'TIME OUT!' : text, sub });
       return;
     }
-    fx.play({ type: st === 'draw' ? 'draw' : 'gameover', winner, text });
+    fx.play({ type: st === 'draw' ? 'draw' : 'gameover', winner, text, ...(st === 'resign' && { sub }) });
   }
 }
 
@@ -346,7 +347,8 @@ addEventListener('keydown', (e) => {
       7: { type: 'gameover', winner: 'w', text: 'VICTORY' },
       9: { type: 'fork', square: 'e7', targets: ['g8', 'c8'], color: 'w', piece: 'n' },
       0: { type: 'octopus', square: 'd6', targets: ['e8', 'b7', 'f7', 'b5'], color: 'w' },
-      t: { type: 'timeout', winner: 'b', square: 'e1' },
+      t: { type: 'timeout', winner: 'b', square: 'e1', sub: 'BLACK WINS' },
+      r: { type: 'gameover', winner: 'w', text: 'RESIGNED', sub: 'WHITE WINS' },
       p: { type: 'pin', square: 'b5', pinned: 'c6', behind: 'e8', color: 'w', absolute: true },
     };
     if (tests[k]) fx.play(tests[k]);

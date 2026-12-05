@@ -216,7 +216,8 @@ export class Effects {
   }
 
   // overY: where it sits (0..1 of the board's height) when drawn over the board; 0.5 = middle.
-  banner(text, color, life = 2.6, { overY = 0.5 } = {}) {
+  // sub: a smaller line above the main text (e.g. "WHITE WINS" over "RESIGNED").
+  banner(text, color, life = 2.6, { overY = 0.5, sub = null } = {}) {
     // Only one banner at a time: a new one replaces whatever is showing.
     let age = 0;
     const token = (this.bannerToken = {});
@@ -242,6 +243,10 @@ export class Effects {
         ctx.globalAlpha = Math.min(inK, outK);
         ctx.translate(cx, cy); ctx.scale(scale, scale);
         ctx.drawImage(img, -img.width / 2, -img.height / 2);
+        if (sub) {
+          const si = bannerSprite(sub, color, Math.round(size * 0.055));
+          ctx.drawImage(si, -si.width / 2, -img.height * 0.36 - si.height * 0.62);
+        }
       },
     });
   }
@@ -1512,7 +1517,7 @@ export class Effects {
             if (ev.square) { this.squareFlash(ev.square, PALETTE.red, 0.9); const k = this.center(ev.square); this.ring(k.x, k.y, { color: '#ff4a5a', maxR: k.s * 1.2, life: 0.7, width: 5 }); }
             this.shake = Math.max(this.shake, 0.5);
             this.edgeGlow(win.glow, 2, 0.9);
-            this.banner(ev.text || 'TIME OUT!', ev.winner ? win.main : '#ffb347', 2.6);
+            this.banner(ev.text || 'TIME OUT!', ev.winner ? win.main : '#ffb347', 3, { sub: ev.sub });
           },
         });
         break;
@@ -1520,7 +1525,7 @@ export class Effects {
       case 'gameover': {
         const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
         this.edgeGlow(win.glow, 2, 0.9);
-        this.banner(ev.text || 'GAME OVER', win.main, 2.6);
+        this.banner(ev.text || 'GAME OVER', win.main, ev.sub ? 3 : 2.6, { sub: ev.sub });
         break;
       }
     }

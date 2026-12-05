@@ -40,8 +40,6 @@ nav a:hover { color: var(--text); }
 .me b { color: #ffb86b; }
 main { flex: 1; width: min(1200px, 100%); margin: 0 auto; padding: 16px; }
 .loading { color: var(--muted); text-align: center; margin-top: 20vh; }
-.credits { color: #5d6a7c; font-size: 12px; text-align: center; padding: 12px; }
-.credits a { color: inherit; }
 
 /* ---------- logged out ---------- */
 .hero { text-align: center; padding: 8vh 0 32px; }
@@ -123,6 +121,8 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
   --board: min(100%, calc((100vh - 100px) / 1.27));
   grid-template-columns: var(--board); }
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
+  /* the board screens (play, watch, analysis) fit the window: never a page scrollbar */
+  html:has(.game), html:has(.game) body { overflow: hidden; }
   .game, .home { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
   .side { align-self: stretch; grid-template-rows: auto auto 1fr;
     /* Push only the sidebar right (200px gap in total) without moving the board.
@@ -219,3 +219,11 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .an-presets summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .an-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .an-preset-grid button { text-align: left; }
+.stream-panel hr { border: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 12px 0; }
+.stream-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
+.stream-panel details.tally { margin-top: 10px; font-size: 13px; }
+.stream-panel details.tally summary { cursor: pointer; color: var(--text); }
+.stream-panel details.tally table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 6px; }
+.stream-panel details.tally td, .stream-panel details.tally th { text-align: left; padding: 2px 4px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-weight: 400; }
+.stream-panel details.tally th { color: var(--muted); font-size: 12px; }
+.stream-panel .tier.common { color: #7be08a; } .stream-panel .tier.medium { color: #ffd36b; } .stream-panel .tier.rare { color: #ff8a9a; }

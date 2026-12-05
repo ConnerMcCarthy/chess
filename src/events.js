@@ -202,13 +202,19 @@ export function lowTimeLevel(ms, low) {
 
 // True when the position itself ends the game: checkmate, stalemate, insufficient material or the 50-move rule.
 // (Repetition needs the move history; Lichess's game-end message covers it.) Unknown variants count as not over.
-export function positionOver(fen, Chess) {
+export function positionOver(fen, Chess, { turnKnown = true } = {}) {
+  if (!turnKnown) {
+    // Placement only (some TV messages): only checkmate is safe to spot. A side that isn't to move can't be in
+    // check, so trying both sides finds it; a wrong guess at stalemate could end a game that's still going.
+    const place = fen.split(' ')[0];
+    return ['w', 'b'].some((c) => { try { return new Chess(`${place} ${c} - - 0 1`).isCheckmate(); } catch { return false; } });
+  }
   try { return new Chess(withoutCastling(fen)).isGameOver(); } catch { return false; }
 }
 
 // Watching someone else's game: in the fast speeds the pulse would flick on and off with every move, so it waits
-// until both players are low (5s UltraBullet, 10s bullet) and then stays on. Slower speeds follow the side to move.
-const BOTH_LOW = { ultraBullet: 5000, bullet: 10000 };
+// until both players are low (3s UltraBullet, 5s bullet) and then stays on. Slower speeds follow the side to move.
+const BOTH_LOW = { ultraBullet: 3000, bullet: 5000 };
 export function watchLowLevel(wMs, bMs, toMove, speed) {
   const both = BOTH_LOW[speed];
   if (both) return wMs != null && bMs != null && Math.max(wMs, bMs) <= both ? lowTimeLevel(Math.min(wMs, bMs), both) : 0;

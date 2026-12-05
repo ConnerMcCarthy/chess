@@ -8,6 +8,7 @@ import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
+import { SQUARES } from '../bingo-core.js';
 
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
@@ -49,6 +50,25 @@ function streamUrl() {
   const extra = [streamOpts.align && streamOpts.align !== 'center' ? `align=${streamOpts.align}` : '', streamOpts.vs ? 'vs=1' : ''].filter(Boolean);
   return overlayUrl() + (extra.length ? '&' + extra.join('&') : '');
 }
+// Every tactic the bingo overlay has seen, from the status relay: for tuning which squares are common or rare.
+async function loadTally() {
+  const box = $('#tally-box');
+  if (!box) return;
+  try {
+    const t = await (await fetch(`/status/api/${encodeURIComponent(statusKey())}/tally`)).json();
+    const speeds = Object.entries(t.speeds || {});
+    const games = speeds.reduce((n, [, s]) => n + s.games, 0), moves = speeds.reduce((n, [, s]) => n + s.moves, 0);
+    if (!games && !moves) { box.textContent = 'Nothing yet: counts start when the bingo overlay is open in OBS.'; return; }
+    const total = (id) => speeds.reduce((n, [, s]) => n + (s.tactics[id] || 0), 0);
+    const rows = [...SQUARES].sort((a, b) => total(b.id) - total(a.id)).map((sq) => {
+      const n = total(sq.id);
+      return `<tr><td>${esc(sq.name.replace('\u00ad', ''))}</td><td class="tier ${sq.tier}">${sq.tier}</td><td>${n}</td><td>${games ? (n / games).toFixed(2) : '–'}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<p>${games} games, ${moves} moves (${speeds.filter(([, s]) => s.games).map(([k, s]) => `${esc(k)} ${s.games}`).join(', ') || 'none finished yet'}) since ${esc((t.since || '').slice(0, 10))}</p>
+      <table><thead><tr><th>Tactic</th><th>Tier</th><th>Seen</th><th>Per game</th></tr></thead><tbody>${rows}</tbody></table>`;
+  } catch { box.textContent = 'Couldn\'t load the counts.'; }
+}
+const bingoUrl = () => `${location.origin}/overlay/bingo/#key=${statusKey()}`;
 function renderStream() {
   const on = !!statusKey();
   streamBtn.textContent = on ? '📡 Stream · on' : '📡 Stream';
@@ -62,12 +82,19 @@ function renderStream() {
       <label><input type="checkbox" data-stream="vs" ${streamOpts.vs ? 'checked' : ''}> Opponent</label>
     </div>
     <p class="fine">The link is private: anyone with it can see your status. It hides itself when you're not playing or watching, or when this site is closed.</p>
-    <div class="row2"><button class="ghost small" data-stream="new">New link</button><button class="ghost small" data-stream="off">Turn off</button></div>`
+    <div class="row2"><button class="ghost small" data-stream="new">New link</button><button class="ghost small" data-stream="off">Turn off</button></div>
+    <hr>
+    <b>Tactic Bingo</b>
+    <p class="fine">A 4×4 card of tactics that light up the first time each one happens in the game you're playing or watching here, with a BINGO! for every full line, then a fresh card. Browser source about 600 × 680. <b>New card</b> starts over, including tonight's bingo count.</p>
+    <input id="bingo-url" readonly value="${esc(bingoUrl())}">
+    <div class="row2"><button class="primary small" data-stream="bingo-copy">Copy link</button><button class="ghost small" data-stream="bingo-new">New card</button><a class="small" href="/overlay/bingo/#demo=1" target="_blank" rel="noopener">Preview</a></div>
+    <details class="tally" data-stream="tally"><summary>Tactic counts</summary><div id="tally-box" class="fine">Loading…</div></details>`
   : `
     <b>Status overlay</b>
     <p class="fine">Show what you're doing on this site in OBS: "Playing Chess 30+5", "Watching King of the Hill", "Looking for a game"...</p>
     <button class="primary small" data-stream="on">Turn on</button>`;
 }
+streamPanel.addEventListener('toggle', (e) => { if (e.target.matches('details.tally') && e.target.open) loadTally(); }, true);
 const openStream = (open) => { if (open) renderStream(); streamPanel.hidden = !open; streamBtn.setAttribute('aria-expanded', String(open)); };
 streamBtn.addEventListener('click', () => openStream(streamPanel.hidden));
 renderStream();
@@ -78,6 +105,17 @@ streamPanel.addEventListener('click', async (e) => {
   if (act === 'on') { enableStatus(); tickStatus(); }
   if (act === 'off') disableStatus();
   if (act === 'new') { if (!confirm('Make a new link? The old one stops working, so you\'ll need to paste the new one into OBS.')) return; disableStatus(); enableStatus(); tickStatus(); }
+  if (act === 'bingo-new') {
+    if (!confirm('Start a new bingo card? Tonight\'s marks are cleared.')) return;
+    bingoId(true); tickStatus();
+    b.textContent = 'New card sent'; setTimeout(() => (b.textContent = 'New card'), 1500);
+    return;
+  }
+  if (act === 'bingo-copy') {
+    try { await navigator.clipboard.writeText(bingoUrl()); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy link'), 1500); }
+    catch { $('#bingo-url').select(); }
+    return;
+  }
   if (act === 'copy') {
     try { await navigator.clipboard.writeText(streamUrl()); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy link'), 1500); }
     catch { $('#stream-url').select(); }
@@ -95,7 +133,14 @@ streamPanel.addEventListener('change', (e) => {
 });
 
 // What are we doing right now?
-function currentStatus() {
+// Tactic Bingo card id: the bingo overlay starts a new card when this changes ("New card" in the Stream menu).
+function bingoId(renew = false) {
+  let id = localStorage.getItem('chess-bingo-id');
+  if (!id || renew) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('chess-bingo-id', id); }
+  return id;
+}
+function currentStatus() { return { ...activity(), bingo: bingoId() }; }
+function activity() {
   if (game?.demo) return { state: 'idle' };   // a test game isn't something to show on stream
   if (game?.full) {
     const f = game.full;
@@ -105,14 +150,14 @@ function currentStatus() {
       state: 'playing',
       variant: variantText(f.variant?.key),
       tc: f.clock ? tcText(f.clock.initial / 1000, f.clock.increment / 1000) : f.speed === 'correspondence' ? 'correspondence' : '',
-      opponent, rated: !!f.rated,
+      opponent, rated: !!f.rated, game: f.id,
     };
   }
   if (watch) {
     const src = watch.source || {};
-    if (src.tv) return { state: 'watching', what: TV_NAMES[src.tv] || src.tv, tv: true };
+    if (src.tv) return { state: 'watching', what: TV_NAMES[src.tv] || src.tv, tv: true, game: watch.gameId };
     const name = Object.values(watch.players || {}).find((p) => p.name?.toLowerCase() === src.user?.toLowerCase())?.name || src.user || null;
-    return { state: 'watching', what: name, variant: variantText(watch.variant), tc: watch.tc ? tcText(watch.tc.limit, watch.tc.increment) : '' };
+    return { state: 'watching', what: name, variant: variantText(watch.variant), tc: watch.tc ? tcText(watch.tc.limit, watch.tc.increment) : '', game: watch.gameId };
   }
   if (seekInfo) return { state: 'seeking', variant: variantText(seekInfo.variant), tc: tcText(seekInfo.time * 60, seekInfo.increment) };
   return { state: 'idle' };

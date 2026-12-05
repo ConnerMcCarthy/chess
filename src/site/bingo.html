@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tactic Bingo</title>
+<!--
+  OBS browser source: a 4x4 bingo card of chess tactics. Squares light up the first time each tactic happens in
+  the game you're playing or watching on chess.connermccarthy.com (the same link key as the status overlay).
+  Get the link from the site's "📡 Stream" menu. Options in the # part:
+    key=...      follow the site (from the Stream menu)
+    tv=bullet    or follow a Lichess TV channel directly, no site needed
+    demo=1       mark squares at random (for positioning in OBS; doesn't touch the real card)
+  Size: about 600 x 680 (it scales to fit any size). New card: the Stream menu's "New card" button.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; color: #f2f5fb; }
+  #stage { position: absolute; left: 50%; top: 50%; width: 600px; height: 680px; transform-origin: 0 0; }
+  #card {
+    position: absolute; inset: 0; border-radius: 26px; padding: 22px 22px 18px; box-sizing: border-box;
+    background: linear-gradient(160deg, rgba(22, 28, 46, 0.94), rgba(10, 13, 22, 0.94));
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), inset 0 0 0 1.5px rgba(255, 255, 255, 0.07);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  #card.flash { animation: cardflash 1.2s ease-out; }
+  @keyframes cardflash { 0% { box-shadow: 0 0 0 0 rgba(255, 211, 107, 0.9), 0 0 60px rgba(255, 211, 107, 0.8); } 100% { box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), inset 0 0 0 1.5px rgba(255, 255, 255, 0.07); } }
+  header { display: flex; align-items: center; justify-content: space-between; height: 54px; }
+  h1 { margin: 0; font-size: 38px; font-weight: 900; letter-spacing: 0.06em; line-height: 1;
+    background: linear-gradient(90deg, #ffd36b, #ff9f6b 45%, #9b7bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #live { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; letter-spacing: 0.1em; color: #9fb3d1; text-transform: uppercase; }
+  #live i { width: 10px; height: 10px; border-radius: 50%; background: #56607a; }
+  #live.on i { background: #ff4a5a; box-shadow: 0 0 10px #ff4a5a; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  #grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 10px; position: relative; }
+  .cell {
+    position: relative; border-radius: 16px; overflow: hidden;
+    background: rgba(255, 255, 255, 0.045); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.07);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+    transition: background 0.4s, box-shadow 0.4s, transform 0.3s;
+  }
+  .cell .ico { height: 46px; display: flex; align-items: center; justify-content: center; gap: 0; font-size: 38px; line-height: 1; filter: grayscale(0.6) opacity(0.55); transition: filter 0.4s; }
+  .cell .ico img { height: 46px; width: 46px; }
+  .cell .ico img + img { margin-left: -14px; }
+  .cell .name { font-size: 15px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #aeb9cf; line-height: 1.1; padding: 0 6px; }
+  .cell .where { font-size: 11.5px; font-weight: 600; color: #ffe7b0; opacity: 0; height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92%; }
+  .cell .count { position: absolute; top: 6px; right: 8px; font-size: 13px; font-weight: 900; color: #231303; background: #ffd36b; border-radius: 9px; padding: 1px 6px; display: none; }
+  .cell.hit { background: radial-gradient(circle at 50% 40%, rgba(255, 211, 107, 0.34), rgba(255, 140, 70, 0.14) 70%); box-shadow: inset 0 0 0 2px rgba(255, 211, 107, 0.85), 0 0 18px rgba(255, 190, 80, 0.35); }
+  .cell.hit .ico { filter: none; }
+  .cell.hit .name { color: #ffffff; }
+  .cell.hit .where { opacity: 0.95; }
+  .cell.hit .count.show { display: block; }
+  /* the dauber: a translucent stamp that splats onto a square when it's hit */
+  .cell .dab { position: absolute; left: 50%; top: 50%; width: 112%; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%) scale(0); pointer-events: none;
+    background: radial-gradient(circle, rgba(255, 92, 120, 0.0) 52%, rgba(255, 92, 120, 0.28) 54%, rgba(255, 92, 120, 0.18) 66%, rgba(255, 92, 120, 0) 68%); }
+  .cell.hit .dab { transform: translate(-50%, -50%) scale(1); transition: transform 0.35s cubic-bezier(.2, 1.6, .4, 1); }
+  .cell.pop { animation: pop 0.9s cubic-bezier(.2, 1.4, .4, 1); z-index: 2; }
+  @keyframes pop { 0% { transform: scale(1); } 25% { transform: scale(1.18) rotate(-3deg); } 60% { transform: scale(0.97) rotate(1deg); } 100% { transform: scale(1); } }
+  .cell.line { animation: linepulse 0.9s ease-in-out 3; }
+  @keyframes linepulse { 50% { box-shadow: inset 0 0 0 3px #fff, 0 0 30px rgba(255, 230, 150, 0.95); background: rgba(255, 220, 130, 0.5); } }
+  /* dealing a new card after a BINGO */
+  #grid.out .cell { animation: flipout 0.5s ease-in forwards; }
+  #grid.out .cell:nth-child(odd) { animation-delay: 0.05s; }
+  @keyframes flipout { to { transform: rotateY(90deg) scale(0.8); opacity: 0; } }
+  #grid.in .cell { animation: flipin 0.6s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+  #grid.in .cell:nth-child(4n+2) { animation-delay: 0.06s; } #grid.in .cell:nth-child(4n+3) { animation-delay: 0.12s; } #grid.in .cell:nth-child(4n) { animation-delay: 0.18s; }
+  @keyframes flipin { from { transform: rotateY(-90deg) scale(0.8); opacity: 0; } }
+  footer { height: 34px; display: flex; align-items: center; justify-content: space-between; font-size: 17px; font-weight: 700; color: #9fb3d1; }
+  footer b { color: #fff; font-weight: 900; }
+  #bingos { color: #ffd36b; font-weight: 900; letter-spacing: 0.06em; }
+  #toast { position: absolute; left: 50%; top: 92px; transform: translate(-50%, -12px); opacity: 0; padding: 10px 20px; border-radius: 14px;
+    background: rgba(12, 16, 26, 0.95); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(255, 211, 107, 0.8);
+    font-size: 22px; font-weight: 900; letter-spacing: 0.04em; white-space: nowrap; transition: opacity 0.3s, transform 0.3s; z-index: 5; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast small { display: block; font-size: 13px; font-weight: 700; color: #9fb3d1; letter-spacing: 0.02em; text-align: center; margin-top: 2px; }
+  #big { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; }
+  #big span { font-size: 128px; font-weight: 900; letter-spacing: 0.04em; color: #fff; opacity: 0;
+    text-shadow: 0 0 20px #ffb347, 0 0 50px #ff6b5e, 0 6px 0 #b8541c; transform: scale(0.3) rotate(-8deg); }
+  #big span.go { animation: big 3s cubic-bezier(.2, 1.3, .4, 1) forwards; }
+  @keyframes big { 0% { opacity: 0; transform: scale(0.3) rotate(-8deg); } 12% { opacity: 1; transform: scale(1.12) rotate(-4deg); } 20% { transform: scale(1) rotate(-4deg); }
+    80% { opacity: 1; transform: scale(1.04) rotate(-4deg); } 100% { opacity: 0; transform: scale(1.3) rotate(-4deg); } }
+  #fx { position: absolute; inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); pointer-events: none; z-index: 7; }
+  #msg { position: fixed; left: 8px; bottom: 8px; color: #fff; font: 14px system-ui, sans-serif; background: #a00c; padding: 4px 8px; border-radius: 6px; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="card">
+    <header><h1>TACTIC BINGO</h1><div id="live"><i></i><span>Waiting</span></div></header>
+    <div id="grid"></div>
+    <footer><span id="progress"></span><span id="bingos"></span></footer>
+  </div>
+  <div id="toast"></div>
+  <div id="big"><span>BINGO!</span></div>
+  <canvas id="fx"></canvas>
+</div>
+<div id="msg" hidden></div>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>

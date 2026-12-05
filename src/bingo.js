@@ -1,0 +1,306 @@
+// Tactic Bingo overlay (OBS browser source). Follows the game you're playing or watching on the site (through the
+// status relay, like the status overlay) or a Lichess TV channel, streams it from Lichess, and spots tactics with
+// the same detector as the board effects. The card is kept in localStorage, so reloading OBS keeps tonight's marks.
+import { Chess } from 'chess.js';
+import { analyzeMove, boardFromFen } from './events.js';
+import { SQUARES, SQUARE_BY_ID, LINES, squaresFor, lineState, dealCard } from './bingo-core.js';
+
+const LICHESS = 'https://lichess.org';
+const STORE = 'chess-bingo-v1';
+const STALE_MS = 10 * 60 * 60 * 1000;   // no new mark for 10 hours: a new night, a new card
+
+const params = new URLSearchParams(location.search);
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) params.set(k, v);
+const demo = params.get('demo') === '1';
+
+const $ = (s) => document.querySelector(s);
+const grid = $('#grid'), card = $('#card'), toastEl = $('#toast'), bigEl = $('#big span'), live = $('#live');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- the card ----------
+function newState(resetId = null, total = 0) { return { resetId, order: dealCard(), hits: {}, lines: [], at: Date.now(), total }; }
+function loadState() {
+  if (demo) return newState();
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s?.order?.length === SQUARES.length && s.order.every((id) => SQUARE_BY_ID[id]) && Date.now() - (s.at || 0) < STALE_MS) return s;
+  } catch { /* fall through */ }
+  return newState();
+}
+let state = loadState();
+const save = () => { if (!demo) localStorage.setItem(STORE, JSON.stringify(state)); };
+save();
+
+const icon = (sq) => (Array.isArray(sq.icon) ? sq.icon.map((p) => `<img src="/assets/pieces/cburnett/${p}.svg" alt="">`).join('') : esc(sq.icon));
+function renderCard() {
+  grid.innerHTML = state.order.map((id, i) => {
+    const sq = SQUARE_BY_ID[id], h = state.hits[id];
+    return `<div class="cell${h ? ' hit' : ''}" data-i="${i}" data-id="${id}"><div class="dab"></div>
+      <div class="ico">${icon(sq)}</div><div class="name">${esc(sq.name)}</div>
+      <div class="where">${h ? esc(h.where) : ''}</div><div class="count${h?.n > 1 ? ' show' : ''}">×${h?.n || 0}</div></div>`;
+  }).join('');
+  renderFooter();
+}
+function renderFooter() {
+  const n = Object.keys(state.hits).length;
+  const { done, toGo } = lineState((i) => !!state.hits[state.order[i]]);
+  $('#progress').innerHTML = n === SQUARES.length ? '<b>BLACKOUT!</b> Every square' :
+    `<b>${n}</b>/16 marked · <b>${toGo}</b> to ${done.length ? 'the next line' : 'a line'}`;
+  const total = state.total || 0;
+  $('#bingos').textContent = total ? `${total} BINGO${total > 1 ? 'S' : ''} TONIGHT` : '';
+}
+const cellEl = (id) => grid.querySelector(`.cell[data-id="${id}"]`);
+
+// ---------- marking ----------
+const queue = [];   // toasts waiting their turn
+let toasting = false;
+// While a BINGO! plays, the next card isn't dealt yet: marks wait and land on the new card.
+let dealing = false;
+const held = [];
+function mark(ids, where) {
+  if (dealing) { if (ids.length) held.push([ids, where]); return; }
+  const fresh = [];
+  for (const id of ids) {
+    const h = state.hits[id];
+    if (h) { h.n++; } else { state.hits[id] = { n: 1, where, at: Date.now() }; fresh.push(id); }
+  }
+  if (!ids.length) return;
+  state.at = Date.now();
+  const before = new Set(state.lines);
+  const { done } = lineState((i) => !!state.hits[state.order[i]]);
+  const newLines = done.filter((l) => !before.has(l));
+  state.lines = done;
+  if (newLines.length) { state.total = (state.total || 0) + newLines.length; dealing = true; }
+  save();
+  for (const id of ids) {
+    const el = cellEl(id), h = state.hits[id];
+    el.classList.add('hit');
+    el.querySelector('.where').textContent = h.where;
+    const c = el.querySelector('.count'); c.textContent = `×${h.n}`; c.classList.toggle('show', h.n > 1);
+    el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    if (fresh.includes(id)) { queue.push({ id, where }); confettiAt(el, 50); }
+  }
+  renderFooter();
+  if (newLines.length) {
+    setTimeout(() => celebrate(newLines), 700);
+    setTimeout(dealNewCard, 700 + 3600);   // after the BINGO! animation: a fresh card
+  }
+  nextToast();
+}
+function nextToast() {
+  if (toasting || !queue.length) return;
+  toasting = true;
+  const { id, where } = queue.shift();
+  toastEl.innerHTML = `${esc(SQUARE_BY_ID[id].name.replace('­', ''))}!<small>${esc(where)}</small>`;
+  toastEl.classList.add('show');
+  setTimeout(() => { toastEl.classList.remove('show'); setTimeout(() => { toasting = false; nextToast(); }, 350); }, 2400);
+}
+function celebrate(lineIdxs) {
+  const blackout = Object.keys(state.hits).length === SQUARES.length;
+  const cells = [...new Set(lineIdxs.flatMap((l) => LINES[l]))];
+  cells.forEach((i, k) => setTimeout(() => {
+    const el = grid.querySelector(`.cell[data-i="${i}"]`);
+    el.classList.remove('line'); void el.offsetWidth; el.classList.add('line');
+    confettiAt(el, 24);
+  }, k * 110));
+  bigEl.textContent = blackout ? 'BLACKOUT!' : lineIdxs.length > 1 ? `BINGO ×${lineIdxs.length}!` : 'BINGO!';
+  bigEl.style.fontSize = blackout ? '96px' : '';
+  bigEl.classList.remove('go'); void bigEl.offsetWidth; bigEl.classList.add('go');
+  card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+  for (let k = 0; k < 4; k++) setTimeout(() => confetti(300 + Math.random() * 120, 360 + Math.random() * 80, 120), k * 250);
+}
+function resetCard(resetId) {
+  state = newState(resetId);
+  save();
+  renderCard();
+}
+// After a BINGO: the old squares flip away and a fresh shuffled card flips in. Tonight's bingo count carries over.
+function dealNewCard() {
+  grid.classList.add('out');
+  setTimeout(() => {
+    state = newState(state.resetId, state.total);
+    save();
+    renderCard();
+    grid.classList.remove('out'); grid.classList.add('in');
+    setTimeout(() => {
+      grid.classList.remove('in');
+      dealing = false;
+      for (const [ids, where] of held.splice(0)) mark(ids, where);
+    }, 900);
+  }, 550);
+}
+
+// ---------- confetti (stage coordinates: 600 x 680, canvas has 60px of room on every side) ----------
+const cv = $('#fx'), g = cv.getContext('2d');
+const RES = 2;
+cv.width = 720 * RES; cv.height = 800 * RES;
+const parts = [];
+const COLORS = ['#ffd36b', '#ff9f6b', '#9b7bff', '#5ee7ff', '#ff5c78', '#ffffff'];
+function confetti(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 180 + Math.random() * 520;
+    parts.push({ x: x + 60, y: y + 60, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 260, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16,
+      w: 6 + Math.random() * 8, h: 4 + Math.random() * 5, c: COLORS[i % COLORS.length], life: 1.6 + Math.random() * 1.2, age: 0 });
+  }
+}
+function confettiAt(el, n) {
+  const s = $('#stage').getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / 600;
+  confetti((r.left + r.width / 2 - s.left) / k, (r.top + r.height / 2 - s.top) / k, n);
+}
+let last = performance.now();
+(function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  g.setTransform(RES, 0, 0, RES, 0, 0);
+  g.clearRect(0, 0, 720, 800);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.age += dt;
+    if (p.age > p.life) { parts.splice(i, 1); continue; }
+    p.vx *= 1 - dt * 1.5; p.vy = p.vy * (1 - dt * 1.5) + 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+    g.save(); g.translate(p.x, p.y); g.rotate(p.rot);
+    g.globalAlpha = Math.min(1, (p.life - p.age) / 0.5);
+    g.fillStyle = p.c; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.rot * 1.7)) + 1);
+    g.restore();
+  }
+  requestAnimationFrame(loop);
+})(last);
+
+// ---------- fit the card to the source ----------
+function fit() {
+  const k = Math.min(innerWidth / 600, innerHeight / 680);
+  $('#stage').style.transform = `scale(${k}) translate(-300px, -340px)`;
+}
+addEventListener('resize', fit);
+fit();
+renderCard();
+
+// ---------- following a game ----------
+async function ndjson(url, signal, onMsg) {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (line) try { onMsg(JSON.parse(line)); } catch (e) { console.warn('bad line', e); }
+    }
+  }
+}
+
+function setLive(on, text) { live.classList.toggle('on', on); live.querySelector('span').textContent = text; }
+
+// ---------- recording counts (key mode only): every sighting, per game speed, kept by the status relay ----------
+const KEY = params.get('key');
+const pending = new Map();   // speed -> { add: { id: n }, games, moves }
+function record(speed, { ids = [], games = 0, moves = 0 }) {
+  if (!KEY || demo) return;
+  const p = pending.get(speed) || { add: {}, games: 0, moves: 0 };
+  for (const id of ids) p.add[id] = (p.add[id] || 0) + 1;
+  p.games += games; p.moves += moves;
+  pending.set(speed, p);
+}
+function flushRecord() {
+  for (const [speed, p] of pending) {
+    pending.delete(speed);
+    fetch(`/status/api/${encodeURIComponent(KEY)}/tally`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ speed, ...p }), keepalive: true })
+      .catch(() => { /* lost: only counts */ });
+  }
+}
+setInterval(flushRecord, 20000);
+addEventListener('pagehide', flushRecord);
+
+let following = null, followAbort = null;
+// Stream one game's moves from Lichess and mark the card. Only moves seen live count (joining mid-game or
+// reloading doesn't replay old ones), and a game's result only counts if we saw it being played.
+function follow(id) {
+  if (!id || id === following) return;
+  following = id;
+  followAbort?.abort();
+  const ctl = (followAbort = new AbortController());
+  let fen = null, ply = 0, names = { w: '', b: '' }, moves = 0, ended = false, speed = 'unknown';
+  setLive(true, 'Live');
+  ndjson(`${LICHESS}/api/stream/game/${encodeURIComponent(id)}`, ctl.signal, (m) => {
+    if (m.players) {
+      for (const [c, k] of [['white', 'w'], ['black', 'b']]) {
+        const p = m.players[c] || {};
+        names[k] = p.user?.name || (p.aiLevel ? `AI level ${p.aiLevel}` : '');
+      }
+    }
+    if (typeof m.turns === 'number') ply = m.turns;
+    if (m.speed) speed = m.speed;
+    const st = typeof m.status === 'string' ? m.status : m.status?.name;
+    if (m.fen && m.lm && fen && m.fen !== fen) {
+      const mover = boardFromFen(fen)[m.lm.slice(0, 2)];
+      const color = mover && mover === mover.toUpperCase() ? 'w' : 'b';
+      let san = m.lm;
+      try { san = new Chess(fen.split(' ').length > 2 ? fen : `${fen.split(' ')[0]} ${color} - - 0 1`).move({ from: m.lm.slice(0, 2), to: m.lm.slice(2, 4), promotion: m.lm[4] }).san; } catch { /* keep uci */ }
+      const no = Math.floor(ply / 2) + 1;
+      const where = `${no}${color === 'w' ? '.' : '…'} ${san}${names[color] ? ` · ${names[color]}` : ''}`;
+      try {
+        const ids = squaresFor(analyzeMove(fen, m.fen, m.lm, Chess));
+        mark(ids, where);
+        record(speed, { ids, moves: 1 });
+      } catch (e) { console.warn(e); }
+      ply++; moves++;
+    }
+    if (m.fen) fen = m.fen;
+    if (st && !['created', 'started'].includes(st) && !ended) {
+      ended = true;
+      if (st === 'outoftime' && moves > 0) {
+        const loser = m.winner === 'white' ? 'b' : m.winner === 'black' ? 'w' : null;
+        mark(['timeout'], loser && names[loser] ? `${names[loser]} flagged` : 'Flag fell');
+        record(speed, { ids: ['timeout'] });
+      }
+      setLive(false, 'Game over');
+    }
+  }).catch((e) => { if (e.name !== 'AbortError') console.warn('game stream', e); })
+    .finally(() => {
+      if (moves > 0) { record(speed, { games: 1 }); flushRecord(); }   // a game we watched being played (or part of)
+      if (followAbort === ctl) { following = null; if (!ended) setLive(false, 'Waiting'); }
+    });
+}
+
+// TV channel: Lichess's feed says which game is featured; follow that game's own stream for the moves and result.
+async function followTv(channel) {
+  for (;;) {
+    try {
+      await ndjson(`${LICHESS}/api/tv/${encodeURIComponent(channel)}/feed`, undefined, (m) => { if (m.t === 'featured') follow(m.d.id); });
+    } catch (e) { console.warn('tv feed', e); }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+const msg = $('#msg');
+if (demo) {
+  setLive(true, 'Demo');
+  const names = ['Magnus', 'Hikaru', 'Alireza', 'Fabi'];
+  let n = 0;
+  setInterval(() => {
+    const left = state.order.filter((id) => !state.hits[id]);
+    const pick = left.length && Math.random() < 0.85 ? left[Math.floor(Math.random() * left.length)] : state.order[Math.floor(Math.random() * 16)];
+    n++;
+    mark([pick], `${10 + n}. Nd5 · ${names[n % names.length]}`);
+  }, 2600);
+} else if (params.get('tv')) {
+  followTv(params.get('tv'));
+} else if (params.get('game')) {
+  follow(params.get('game'));
+} else if (params.get('key')) {
+  const es = new EventSource(`/status/api/${encodeURIComponent(params.get('key'))}/events`);
+  es.onmessage = (e) => {
+    let s; try { s = JSON.parse(e.data); } catch { return; }
+    if (s.bingo && s.bingo !== state.resetId) {
+      // "New card" on the site. The first time we hear of a reset id, just remember it (don't wipe tonight's card).
+      if (state.resetId) resetCard(s.bingo); else { state.resetId = s.bingo; save(); }
+    }
+    if ((s.state === 'playing' || s.state === 'watching') && s.game) follow(s.game);
+  };
+} else {
+  msg.hidden = false;
+  msg.textContent = 'No key: copy the Tactic Bingo link from the site’s “📡 Stream” menu.';
+}
