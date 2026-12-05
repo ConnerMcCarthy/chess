@@ -1,4 +1,4 @@
-import { Effects } from '../effects.js';
+import { Effects, setPieceSet } from '../effects.js';
 import { Lichess } from './lichess.js';
 import { getToken, login, logout, handleRedirect } from './auth.js';
 import { GameView } from './game.js';
@@ -10,6 +10,7 @@ import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.j
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
 import { SQUARES, squaresFor } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
+import { PIECE_SETS, BOARDS, pieceSet, boardTheme, pieceUrl, setLook, applyLook } from './look.js';
 
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
@@ -22,6 +23,30 @@ fx.bannerOverBoard = true;
 withMoveSounds(fx);   // piece move sounds (effects themselves stay silent for now)
 
 // Sound menu in the header: pick a set, volume, preview.
+// ---------- board look (pieces and colours) ----------
+const lookBtn = $('#look-toggle'), lookPanel = $('#look-panel');
+function renderLook() {
+  lookPanel.innerHTML = `
+    <b>Pieces</b>
+    <div class="look-grid" data-keep-set>${PIECE_SETS.map((p) => `<button data-look-pieces="${p.id}" class="${p.id === pieceSet() ? 'on' : ''}"><span class="pair"><img src="${pieceUrl('w', 'n', p.id)}" alt=""><img src="${pieceUrl('b', 'q', p.id)}" alt=""></span>${esc(p.name)}</button>`).join('')}</div>
+    <b>Board</b>
+    <div class="look-grid">${BOARDS.map((b) => `<button data-look-board="${b.id}" class="${b.id === boardTheme() ? 'on' : ''}"><span class="swatch" style="--l:${b.light};--d:${b.dark}"></span>${esc(b.name)}</button>`).join('')}</div>`;
+}
+const openLook = (open) => { if (open) renderLook(); lookPanel.hidden = !open; lookBtn.setAttribute('aria-expanded', String(open)); };
+lookBtn.addEventListener('click', () => openLook(lookPanel.hidden));
+lookPanel.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.lookPieces) setLook({ pieces: b.dataset.lookPieces });
+  if (b.dataset.lookBoard) setLook({ board: b.dataset.lookBoard });
+  renderLook();
+});
+// composedPath: the clicked button may already be gone (the panel redraws on each pick), its path isn't.
+document.addEventListener('click', (e) => { if (!e.composedPath().some((el) => el.classList?.contains('look-menu'))) openLook(false); });
+addEventListener('chess-look', () => setPieceSet(pieceSet()));
+setPieceSet(pieceSet());
+applyLook();
+
 const soundBtn = $('#sound-toggle'), soundPanel = $('#sound-panel');
 const soundSet = $('#sound-set'), soundVol = $('#sound-vol');
 soundSet.innerHTML = SOUND_SETS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
@@ -35,10 +60,10 @@ showSound();
 const openSound = (open) => { soundPanel.hidden = !open; soundBtn.setAttribute('aria-expanded', String(open)); };
 soundBtn.addEventListener('click', () => openSound(soundPanel.hidden));
 document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('.sound-menu:not(.stream-menu)')) openSound(false);
+  if (!e.target.closest('.sound-menu:not(.stream-menu):not(.look-menu)')) openSound(false);
   if (!e.target.closest('.stream-menu')) openStream(false);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openSound(false); openStream(false); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { openSound(false); openStream(false); openLook(false); } });
 soundSet.addEventListener('change', () => { sound.set = soundSet.value; saveSound(); showSound(); preview('move'); });
 soundVol.addEventListener('input', () => { sound.volume = soundVol.value / 100; saveSound(); });
 soundVol.addEventListener('change', () => preview('move'));
@@ -274,9 +299,12 @@ function attachBingo() {
   let btn = side?.querySelector('.bingo-toggle');
   if (side && !btn) {
     btn = document.createElement('button');
-    btn.className = 'bingo-toggle ghost';
+    btn.className = 'bingo-toggle';
     btn.addEventListener('click', () => { localStorage.setItem('chess-bingo-dock', bingoOn() ? '0' : '1'); attachBingo(); });
-    side.append(btn);
+    // Right under the move list (game screen), or under the buttons (watch screen, which has no move list).
+    const moves = side.querySelector('.moves-box');
+    const actions = side.querySelector('.actions');
+    if (moves) moves.append(btn); else if (actions) actions.after(btn); else side.append(btn);
   }
   if (btn) btn.textContent = bingoOn() ? '🎯 Hide Tactic Bingo' : '🎯 Tactic Bingo';
   grid.classList.toggle('with-bingo', bingoOn());

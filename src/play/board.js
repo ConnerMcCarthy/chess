@@ -2,7 +2,9 @@
 import { squareToCell } from '../events.js';
 
 const FILES = 'abcdefgh';
-const PIECE_URL = (color, type) => `/assets/pieces/cburnett/${color}${type.toUpperCase()}.svg`;
+import { pieceUrl } from './look.js';
+
+const PIECE_URL = (color, type) => pieceUrl(color, type);
 
 // Right-click drawing colours, as on Lichess: plain = green, Shift = red, Alt = blue, Shift+Alt = yellow.
 const BRUSHES = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00', engine: '#1d63d8' };

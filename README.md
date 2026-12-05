@@ -141,5 +141,6 @@ The site sends cross-origin isolation headers (COOP/COEP) because Hill Lab's thr
 - `src/play/`: the play site.
 - `src/site/setup.html`: overlay setup page.
 - `src/assets/pieces/cburnett/`: piece images (GPLv2+, Colin M. L. Burnett, via Lichess; license in `COPYING.txt`).
+- Other piece sets, all via Lichess (license file in each folder): `merida/` (GPLv2+, Armando Hernandez Marroquin), `chessnut/` (Apache 2.0, Alexis Luengas), `fantasy/`, `celtic/`, `spatial/` (MIT, Maurizio Monge). Picked in the site's 🎨 Board menu; non-commercial sets were left out on purpose.
 - `build.mjs`: builds `dist/` (overlay bundled into one self-contained file).
 - `deploy/`: nginx config for chess.connermccarthy.com.

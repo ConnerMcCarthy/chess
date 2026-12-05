@@ -33,15 +33,18 @@ function glowStroke(ctx, width, alpha) {
   ctx.globalAlpha = alpha; ctx.lineWidth = lw; ctx.stroke();
 }
 
-// Piece images (the site's cburnett set), loaded once. Drawn only once loaded; effects skip them until then.
+// Piece images (the play site's chosen set, cburnett by default), loaded once. Drawn only once loaded; effects
+// skip them until then.
 const pieceCache = new Map();
+let pieceSetName = 'cburnett';
+export function setPieceSet(name) { pieceSetName = name; }
 function pieceImage(color, type) {
   const key = color + type.toUpperCase();
-  let img = pieceCache.get(key);
+  let img = pieceCache.get(pieceSetName + key);
   if (!img) {
     img = new Image();
-    img.src = `/assets/pieces/cburnett/${key}.svg`;
-    pieceCache.set(key, img);
+    img.src = `/assets/pieces/${pieceSetName}/${key}.svg`;
+    pieceCache.set(pieceSetName + key, img);
   }
   return img.complete && img.naturalWidth ? img : null;
 }

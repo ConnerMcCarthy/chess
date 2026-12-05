@@ -2,6 +2,7 @@
 // Only moves as they happen: not history loaded on joining, replays or highlights.
 import { materialDiff } from '../material.js';
 import { boardFromFen } from '../events.js';
+import { pieceUrl } from './look.js';
 
 // detail: { events (analyzeMove output, or [{ type: 'timeout' }]), where ("23. Nd5 · name"), speed, gameId, demo }
 export function announce(detail) { dispatchEvent(new CustomEvent('chess-live', { detail })); }
@@ -15,7 +16,7 @@ export function materialHtml(fen, color) {
   if (!pieces.length && !score) return '';
   const groups = [];
   for (const t of pieces) (groups.at(-1)?.[0] === t ? groups.at(-1) : groups[groups.push([]) - 1]).push(t);
-  const icons = groups.map((g) => `<span class="mat-group">${g.map((t) => `<img src="/assets/pieces/cburnett/${opp}${t.toUpperCase()}.svg" alt="${t}">`).join('')}</span>`).join('');
+  const icons = groups.map((g) => `<span class="mat-group">${g.map((t) => `<img src="${pieceUrl(opp, t)}" alt="${t}">`).join('')}</span>`).join('');
   return `<span class="mat">${icons}${score ? `<b>+${score}</b>` : ''}</span>`;
 }
 
