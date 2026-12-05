@@ -29,8 +29,8 @@ test('fork: defended pawn on two undefended pieces', () => {
   assert.deepEqual(ev[0].targets.sort(), ['c6', 'e6']);
 });
 
-test('no fork on two defended minor pieces', () => {
-  assert.deepEqual(tactics('7k/1p1p4/2n1b3/3P4/4P3/8/8/K7 b - - 0 1', 'd5'), []);
+test('fork: a pawn on two defended minor pieces (one of them is lost for a pawn)', () => {
+  assert.deepEqual(types(tactics('7k/1p1p4/2n1b3/3P4/4P3/8/8/K7 b - - 0 1', 'd5')), ['fork']);
 });
 
 test('fork: queen on queen and rook counts even when defended', () => {
@@ -184,4 +184,15 @@ test('pin: a queen pinned to her king by a defended rook (taking it loses the qu
 test('skewer: rook checks the king with the queen behind it', () => {
   assert.deepEqual(types(tactics('R3k2q/8/8/8/8/8/8/6K1 b - - 0 1', 'a8')), ['skewer']);
   assert.deepEqual(types(tactics('4q3/8/8/4k3/8/8/8/4R1K1 b - - 0 1', 'e1')), ['skewer']);
+});
+
+test('fork: two defended pieces both worth more than the forker', () => {
+  // Pawn on a defended bishop and rook.
+  assert.deepEqual(types(tactics('r5k1/1p3p2/2b1r3/3P4/8/8/8/3QK3 b - - 0 1', 'd5')), ['fork']);
+  // Knight on two defended rooks.
+  assert.deepEqual(types(tactics('3r1rk1/6pp/4N3/8/8/8/8/4K3 b - - 0 1', 'e6')), ['fork']);
+  // An unprotected pawn the bishop can just take: no fork.
+  assert.deepEqual(tactics('r5k1/1p3p2/2b1r3/3P4/8/8/8/4K3 b - - 0 1', 'd5'), []);
+  // Knight on a defended bishop and knight: an even trade, not a fork.
+  assert.deepEqual(tactics('6k1/2b2pp1/4N3/3n4/8/8/8/4K3 b - - 0 1', 'e6'), []);
 });

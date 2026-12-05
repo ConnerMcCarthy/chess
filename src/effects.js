@@ -33,6 +33,19 @@ function glowStroke(ctx, width, alpha) {
   ctx.globalAlpha = alpha; ctx.lineWidth = lw; ctx.stroke();
 }
 
+// Piece images (the site's cburnett set), loaded once. Drawn only once loaded; effects skip them until then.
+const pieceCache = new Map();
+function pieceImage(color, type) {
+  const key = color + type.toUpperCase();
+  let img = pieceCache.get(key);
+  if (!img) {
+    img = new Image();
+    img.src = `/assets/pieces/cburnett/${key}.svg`;
+    pieceCache.set(key, img);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
 // Banner text rendered once (with its blur) to an offscreen canvas, then just scaled each frame.
 const bannerCache = new Map();
 function bannerSprite(text, color, px) {
@@ -692,6 +705,314 @@ export class Effects {
     });
   }
 
+  // Underpromotion: a ghost queen rises over the square, is crossed out and shatters; then the piece really chosen
+  // spins in large and settles on the square.
+  underpromote(square, color, piece, { life = 2.2 } = {}) {
+    let age = 0, shattered = false;
+    pieceImage(color, 'q'); pieceImage(color, piece);   // start loading
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const { x, y, s } = this.center(square);
+        ctx.globalCompositeOperation = 'source-over';
+        // 0 – 0.6s: the queen that wasn't
+        if (age < 0.6) {
+          const rise = Math.min(1, age / 0.25), q = pieceImage(color, 'q');
+          const qy = y - s * 0.9 * rise, size = s * 1.1;
+          ctx.globalAlpha = 0.55 * rise;
+          if (q) ctx.drawImage(q, x - size / 2, qy - size / 2, size, size);
+          if (age > 0.28) {
+            const k = Math.min(1, (age - 0.28) / 0.12), d = s * 0.42;
+            ctx.globalAlpha = 1; ctx.strokeStyle = '#ff3048'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(3, s * 0.08);
+            ctx.beginPath(); ctx.moveTo(x - d, qy - d); ctx.lineTo(x - d + 2 * d * k, qy - d + 2 * d * k);
+            if (k === 1) { ctx.moveTo(x + d, qy - d); ctx.lineTo(x - d, qy + d); }
+            ctx.stroke();
+          }
+          return;
+        }
+        if (!shattered) {
+          shattered = true;
+          this.burst(x, y - s * 0.9, { count: 50, speed: 320, colors: ['#ffffff', '#c9d2e3', '#ff3048'], gravity: 500, life: 0.9, size: 4 });
+        }
+        // 0.6s on: the chosen piece spins in big and shrinks onto its square, over a teal swirl
+        const k = Math.min(1, (age - 0.6) / 0.55), ease = 1 - Math.pow(1 - k, 3), fade = Math.min(1, (life - age) / 0.5);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#5ee7ff';
+        for (let i = 0; i < 3; i++) {
+          const a0 = t * 6 + (i * Math.PI * 2) / 3, r = s * (0.95 - 0.3 * ease);
+          ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + Math.PI * 0.7);
+          glowStroke(ctx, 3, 0.8 * fade);
+        }
+        const p = pieceImage(color, piece);
+        if (p && k < 1) {
+          ctx.globalCompositeOperation = 'source-over';
+          const size = s * (2.2 - 1.2 * ease), spin = (1 - ease) * Math.PI * 2;
+          ctx.globalAlpha = Math.min(1, (age - 0.6) / 0.15);
+          ctx.save(); ctx.translate(x, y); ctx.scale(Math.cos(spin), 1);   // a flip, like a coin
+          ctx.drawImage(p, -size / 2, -size / 2, size, size);
+          ctx.restore();
+        }
+      },
+    });
+  }
+
+  // Stalemate: the board freezes: a cold veil, frost crystals growing in from the edges, snow drifting down.
+  freeze({ life = 3.6 } = {}) {
+    let age = 0;
+    // frost branches from random points on the board's edges, each with two side shoots (fractions of the board)
+    const rnd = Math.random;
+    const branches = Array.from({ length: 16 }, () => {
+      const side = Math.floor(rnd() * 4), u = rnd();
+      const start = [[u, 0], [1, u], [u, 1], [0, u]][side];
+      const inward = [[0, 1], [-1, 0], [0, -1], [1, 0]][side];
+      const ang = Math.atan2(inward[1], inward[0]) + (rnd() - 0.5) * 1.1, len = 0.12 + rnd() * 0.16;
+      return { start, ang, len, shoots: [0.4 + rnd() * 0.2, 0.65 + rnd() * 0.2].map((at, i) => ({ at, ang: ang + (i ? 0.7 : -0.7), len: len * 0.4 })) };
+    });
+    const flakes = Array.from({ length: 70 }, () => ({ x: rnd(), y: -rnd() * 0.6, v: 0.1 + rnd() * 0.12, sway: rnd() * 6, r: 0.003 + rnd() * 0.005 }));
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const { x, y, size } = this.getBoard();
+        const fade = Math.min(1, age / 0.6, (life - age) / 0.8);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x, y, size, size); ctx.clip();
+        // cold veil, deeper at the edges
+        ctx.globalCompositeOperation = 'source-over';
+        const g = ctx.createRadialGradient(x + size / 2, y + size / 2, size * 0.2, x + size / 2, y + size / 2, size * 0.75);
+        g.addColorStop(0, `rgba(40, 70, 110, ${0.18 * fade})`);
+        g.addColorStop(1, `rgba(200, 230, 255, ${0.45 * fade})`);
+        ctx.fillStyle = g; ctx.fillRect(x, y, size, size);
+        // frost crystals
+        const grow = Math.min(1, age / 1.2);
+        ctx.strokeStyle = '#eaf6ff'; ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.85 * fade; ctx.lineWidth = Math.max(1, size * 0.003);
+        ctx.beginPath();
+        for (const b of branches) {
+          const sx = x + b.start[0] * size, sy = y + b.start[1] * size, L = b.len * size * grow;
+          ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(b.ang) * L, sy + Math.sin(b.ang) * L);
+          for (const s of b.shoots) {
+            if (grow < s.at) continue;
+            const px = sx + Math.cos(b.ang) * b.len * size * s.at, py = sy + Math.sin(b.ang) * b.len * size * s.at;
+            const l = s.len * size * Math.min(1, (grow - s.at) / (1 - s.at + 0.01));
+            ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(s.ang) * l, py + Math.sin(s.ang) * l);
+          }
+        }
+        ctx.stroke();
+        // snow
+        ctx.fillStyle = '#ffffff';
+        for (const f of flakes) {
+          const fy = f.y + f.v * age, fx = f.x + Math.sin(t * 1.5 + f.sway) * 0.012;
+          if (fy < 0 || fy > 1) continue;
+          ctx.globalAlpha = 0.8 * fade;
+          ctx.beginPath(); ctx.arc(x + fx * size, y + fy * size, f.r * size, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      },
+    });
+  }
+
+  // Stalemate: the king is sealed in a block of ice.
+  iceBlock(square, { delay = 0.4, life = 3.2 } = {}) {
+    let age = -delay;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        if (age < 0) return;
+        const { x, y, s } = this.center(square);
+        const k = Math.min(1, age / 0.35), fade = Math.min(1, (life - age) / 0.6);
+        const half = s * 0.5 * (0.6 + 0.4 * (1 - Math.pow(1 - k, 3))), r = s * 0.1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade;
+        ctx.beginPath(); ctx.roundRect(x - half, y - half, half * 2, half * 2, r);
+        ctx.fillStyle = 'rgba(170, 220, 255, 0.38)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(235, 248, 255, 0.95)'; ctx.lineWidth = Math.max(1.5, s * 0.03); ctx.stroke();
+        // glints
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; ctx.lineWidth = Math.max(1, s * 0.02);
+        ctx.beginPath();
+        ctx.moveTo(x - half * 0.7, y - half * 0.35); ctx.lineTo(x - half * 0.35, y - half * 0.7);
+        ctx.moveTo(x - half * 0.7, y - half * 0.05); ctx.lineTo(x - half * 0.05, y - half * 0.7);
+        ctx.stroke();
+      },
+    });
+  }
+
+  // Time out: a big hourglass on the board drains its last grains, the glass turns red, then it shatters.
+  // onShatter fires at the moment it breaks (the board centre is passed in).
+  hourglass({ life = 2.1, onShatter } = {}) {
+    let age = 0, broke = false;
+    const drainEnd = 1.35, shatterAt = 1.75;
+    this.add({
+      update: (dt) => {
+        age += dt;
+        if (!broke && age >= shatterAt) {
+          broke = true;
+          const { x, y, size } = this.getBoard();
+          // after this frame: effects added while the list is being updated would be lost
+          setTimeout(() => onShatter?.(x + size / 2, y + size / 2, size), 0);
+        }
+        return age < Math.min(life, shatterAt + 0.04);
+      },
+      draw: (ctx, t) => {
+        const { x, y, size } = this.getBoard();
+        const cx = x + size / 2, cy = y + size / 2;
+        const H = size * 0.42, W = H * 0.62, capH = H * 0.075;
+        const h = H / 2 - capH, w = W * 0.44, nw = W * 0.045;
+        const inK = Math.min(1, age / 0.35);
+        const pop = 1 + 1.7 * Math.pow(inK - 1, 3) + 0.7 * Math.pow(inK - 1, 2);   // ease-out with a little overshoot
+        const drain = Math.min(1, Math.max(0, (age - 0.3) / (drainEnd - 0.3)));
+        const empty = age >= drainEnd;
+        // after the sand runs out: a red pulse and a shiver before it breaks
+        const tense = Math.max(0, (age - drainEnd) / (shatterAt - drainEnd));
+        const shiver = tense * size * 0.006;
+        ctx.save();
+        ctx.translate(cx + (Math.random() - 0.5) * shiver, cy + (Math.random() - 0.5) * shiver);
+        ctx.scale(pop, pop);
+        ctx.rotate(Math.sin(t * 40) * 0.01 * tense);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, inK * 1.5);
+        // shadowy backing so it reads over any board colours
+        const back = ctx.createRadialGradient(0, 0, 0, 0, 0, H * 0.8);
+        back.addColorStop(0, 'rgba(10, 8, 20, 0.55)'); back.addColorStop(1, 'rgba(10, 8, 20, 0)');
+        ctx.fillStyle = back; ctx.fillRect(-H, -H, H * 2, H * 2);
+        const glass = () => {
+          ctx.beginPath();
+          ctx.moveTo(-w, -h);
+          ctx.bezierCurveTo(-w, -h * 0.35, -nw, -h * 0.18, -nw, 0);
+          ctx.bezierCurveTo(-nw, h * 0.18, -w, h * 0.35, -w, h);
+          ctx.lineTo(w, h);
+          ctx.bezierCurveTo(w, h * 0.35, nw, h * 0.18, nw, 0);
+          ctx.bezierCurveTo(nw, -h * 0.18, w, -h * 0.35, w, -h);
+          ctx.closePath();
+        };
+        // glass body
+        glass();
+        ctx.fillStyle = 'rgba(190, 225, 255, 0.16)'; ctx.fill();
+        // sand, clipped to the glass
+        ctx.save();
+        glass(); ctx.clip();
+        const sand = ctx.createLinearGradient(0, -h, 0, h);
+        sand.addColorStop(0, '#ffe2a0'); sand.addColorStop(1, '#f0a13a');
+        ctx.fillStyle = sand;
+        const top = h * 0.62 * (1 - drain);               // depth of sand left in the top bulb, down to the neck
+        if (top > 0.5) {
+          ctx.beginPath();
+          ctx.moveTo(-w, -top); ctx.quadraticCurveTo(0, -top + h * 0.12 * (1 - drain), w, -top);
+          ctx.lineTo(w, 0); ctx.lineTo(-w, 0); ctx.closePath(); ctx.fill();
+        }
+        const fill = h * (0.3 + 0.32 * drain);            // bottom pile, with a mound in the middle
+        ctx.beginPath();
+        ctx.moveTo(-w, h); ctx.lineTo(-w, h - fill * 0.75);
+        ctx.quadraticCurveTo(0, h - fill * 1.45, w, h - fill * 0.75);
+        ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+        if (!empty && age > 0.25) {
+          // falling stream with a few bright grains
+          const surf = h - fill * 1.1;
+          ctx.fillStyle = '#ffd98a';
+          ctx.fillRect(-W * 0.012, 0, W * 0.024, surf);
+          ctx.fillStyle = '#fff6dc';
+          for (let i = 0; i < 6; i++) {
+            const gy = ((t * 2.6 + i / 6) % 1) * surf;
+            ctx.fillRect(-W * 0.014, gy, W * 0.028, W * 0.028);
+          }
+        }
+        ctx.restore();
+        // glass outline: white, turning red once the time is gone
+        const red = empty ? 0.5 + 0.5 * Math.sin(t * 22) : 0;
+        glass();
+        ctx.strokeStyle = empty ? `rgba(255, ${Math.round(90 - 60 * red)}, 70, 1)` : 'rgba(235, 248, 255, 1)';
+        ctx.lineJoin = 'round';
+        glowStroke(ctx, Math.max(1.5, size * 0.005), 0.95);
+        ctx.globalAlpha = 0.6;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; ctx.lineWidth = Math.max(1, size * 0.003);
+        ctx.beginPath(); ctx.moveTo(-w * 0.72, -h * 0.85); ctx.quadraticCurveTo(-w * 0.75, -h * 0.5, -w * 0.4, -h * 0.25); ctx.stroke();
+        ctx.globalAlpha = Math.min(1, inK * 1.5);
+        // frame: two gold caps and posts
+        const gold = ctx.createLinearGradient(-W * 0.6, 0, W * 0.6, 0);
+        gold.addColorStop(0, '#8a5a1c'); gold.addColorStop(0.45, '#ffd36b'); gold.addColorStop(1, '#8a5a1c');
+        ctx.fillStyle = gold;
+        for (const sy of [-1, 1]) {
+          ctx.beginPath(); ctx.roundRect(-W * 0.58, sy * (H / 2) - (sy > 0 ? capH : 0), W * 1.16, capH, capH * 0.35); ctx.fill();
+        }
+        for (const sx of [-1, 1]) ctx.fillRect(sx * W * 0.53 - W * 0.025, -h, W * 0.05, h * 2);
+        ctx.restore();
+      },
+    });
+  }
+
+  // Glass shards flying out from a point, spinning, falling.
+  shards(px, py, size, { count = 26, life = 1.6, color = 'rgba(220, 240, 255, ' } = {}) {
+    const parts = Array.from({ length: count }, () => {
+      const a = Math.random() * Math.PI * 2, v = size * (0.35 + Math.random() * 0.9);
+      const r = size * (0.012 + Math.random() * 0.03);
+      return { x: px + Math.cos(a) * size * 0.05, y: py + Math.sin(a) * size * 0.12, vx: Math.cos(a) * v, vy: Math.sin(a) * v - size * 0.3,
+        rot: Math.random() * 6, vr: (Math.random() - 0.5) * 14, pts: [0, 1, 2].map((i) => [Math.cos(i * 2.1 + Math.random()) * r, Math.sin(i * 2.1 + Math.random()) * r]) };
+    });
+    let age = 0;
+    this.add({
+      update: (dt) => {
+        age += dt;
+        for (const p of parts) { p.vy += size * 1.6 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.vx *= 1 - dt; }
+        return age < life;
+      },
+      draw: (ctx) => {
+        const k = 1 - age / life;
+        ctx.globalCompositeOperation = 'source-over';
+        for (const p of parts) {
+          ctx.save();
+          ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.beginPath(); ctx.moveTo(...p.pts[0]); ctx.lineTo(...p.pts[1]); ctx.lineTo(...p.pts[2]); ctx.closePath();
+          ctx.globalAlpha = k;
+          ctx.fillStyle = color + '0.35)'; ctx.fill();
+          ctx.strokeStyle = color + '0.95)'; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.restore();
+        }
+      },
+    });
+  }
+
+  // Time out, on the flagged king: a clock whose hand races round and stops dead at twelve, then flashes red.
+  stopwatch(square, { life = 2.6 } = {}) {
+    let age = 0;
+    const stopAt = 1.4;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        const { x, y, s } = this.center(square);
+        const inK = Math.min(1, age / 0.3), fade = Math.min(1, (life - age) / 0.5);
+        const R = s * 0.46 * (0.6 + 0.4 * (1 - Math.pow(1 - inK, 3)));
+        const stopped = age >= stopAt;
+        const flash = stopped ? 0.5 + 0.5 * Math.cos((age - stopAt) * 18) : 0;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade * inK;
+        // face
+        ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2);
+        ctx.fillStyle = stopped ? `rgba(${120 + 100 * flash}, 20, 30, 0.82)` : 'rgba(12, 14, 24, 0.82)'; ctx.fill();
+        ctx.strokeStyle = stopped ? '#ff4a5a' : '#ffd36b';
+        glowStroke(ctx, Math.max(1.5, s * 0.04), fade * inK);
+        ctx.globalAlpha = fade * inK;
+        // crown button
+        ctx.fillStyle = stopped ? '#ff4a5a' : '#ffd36b';
+        ctx.fillRect(x - s * 0.06, y - R - s * 0.11, s * 0.12, s * 0.09);
+        // ticks
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; ctx.lineCap = 'round';
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2, big = i % 3 === 0;
+          ctx.lineWidth = Math.max(1, s * (big ? 0.03 : 0.015));
+          ctx.beginPath();
+          ctx.moveTo(x + Math.sin(a) * R * (big ? 0.68 : 0.78), y - Math.cos(a) * R * (big ? 0.68 : 0.78));
+          ctx.lineTo(x + Math.sin(a) * R * 0.88, y - Math.cos(a) * R * 0.88); ctx.stroke();
+        }
+        // hand: several fast turns that slow down and land exactly on twelve
+        const k = Math.min(1, age / stopAt);
+        const a = (1 - Math.pow(1 - k, 3)) * Math.PI * 2 * 4;
+        ctx.strokeStyle = stopped ? '#ffffff' : '#ff6b5e'; ctx.lineWidth = Math.max(1.5, s * 0.035);
+        ctx.beginPath(); ctx.moveTo(x - Math.sin(a) * R * 0.15, y + Math.cos(a) * R * 0.15);
+        ctx.lineTo(x + Math.sin(a) * R * 0.8, y - Math.cos(a) * R * 0.8); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, s * 0.04, 0, Math.PI * 2); ctx.fill();
+      },
+    });
+  }
+
   // Smothered mate: walls close in on the king's square.
   squeeze(square, color, life = 1.2) {
     let age = 0;
@@ -879,6 +1200,15 @@ export class Effects {
     g.addColorStop(1, PALETTE.red + (0.15 + beat * 0.45) + ')');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, this.w, this.h);
+    // Red frame on the board's edge, so the pulse shows even when the board fills the screen.
+    const lw = size * (0.012 + beat * 0.02);
+    ctx.save();
+    ctx.strokeStyle = PALETTE.red + (0.35 + beat * 0.6) + ')';
+    ctx.lineWidth = lw;
+    ctx.shadowColor = PALETTE.red + '0.9)';
+    ctx.shadowBlur = size * (0.02 + beat * 0.05);
+    ctx.strokeRect(x + lw / 2, y + lw / 2, size - lw, size - lw);
+    ctx.restore();
   }
 
   // ---------- chess events ----------
@@ -933,8 +1263,22 @@ export class Effects {
             ctx.fillRect(c.x - c.s * 0.35 * k, 0, c.s * 0.7 * k, c.y + c.s / 2);
           },
         });
-        this.burst(c.x, c.y, { count: 60, speed: 300, colors: [pal.main, pal.alt, '#ffffff'], gravity: -200, life: 1.2 });
-        this.banner('PROMOTION', pal.main, 1.6);
+        if (ev.piece && ev.piece !== 'q') {
+          // Underpromotion: the queen everyone expected, crossed out, and the piece really chosen.
+          this.underpromote(ev.square, ev.color, ev.piece);
+          this.squareFlash(ev.square, 'rgba(94, 231, 255, ', 1.2);
+          setTimeout(() => this.ring(c.x, c.y, { color: '#5ee7ff', maxR: c.s * 1.3, life: 0.7, width: 6 }), 1150);
+          this.banner('UNDERPROMOTION!', '#5ee7ff', 2.4);
+          break;
+        }
+        // Queen: the beam, a starburst at its top, a shockwave and a flash on the square.
+        this.squareFlash(ev.square, pal.glow, 0.9);
+        this.ring(c.x, c.y, { color: pal.main, maxR: c.s * 1.4, life: 0.7, width: 7 });
+        this.ring(c.x, c.y, { color: '#ffffff', maxR: c.s * 1.0, life: 0.6, width: 4, delay: 0.15 });
+        this.burst(c.x, c.y, { count: 80, speed: 340, colors: [pal.main, pal.alt, '#ffffff'], gravity: -200, life: 1.3 });
+        const top = this.getBoard().y;
+        this.burst(c.x, top, { count: 30, speed: 220, colors: ['#ffffff', pal.alt], gravity: 120, life: 0.9, size: 3 });
+        this.banner('PROMOTION!', pal.main, 1.8);
         break;
       }
       case 'check': {
@@ -1068,6 +1412,18 @@ export class Effects {
         this.banner(ev.absolute ? 'PINNED!' : 'PIN!', col, 1.8);
         break;
       }
+      case 'pinAttack': {
+        // A pinned piece attacked by something cheaper that can't be taken: the pin lights up, the attacker
+        // strikes, and a cage drops over the piece that can't get away.
+        const col = '#ff9a3c';
+        this.pinBeam(ev.pinner, ev.target, ev.behind, { color: '#7cc4ff', life: 2.2 });
+        this.prong(ev.square, ev.target, { color: col, life: 1.8, delay: 0.3 });
+        this.cage(ev.target, '#ff9a3c', { life: 2.2, delay: 0.55 });
+        const c = this.center(ev.square);
+        this.ring(c.x, c.y, { color: col, maxR: c.s * 0.9, life: 0.6, width: 6 });
+        this.banner('NO ESCAPE!', col, 2.2);
+        break;
+      }
       case 'skewer': {
         const col = '#ff4d6d';
         this.spear(ev.square, ev.front, ev.behind, { color: col });
@@ -1085,6 +1441,16 @@ export class Effects {
         this.laser(ev.square, ev.target, { color: col, life: 1.5, delay: 0.25 });
         const t = this.center(ev.target);
         this.ring(t.x, t.y, { color: col, maxR: t.s * 0.8, life: 0.7, width: 6, delay: 0.4 });
+        if (ev.king) {
+          // The king steps aside and joins the attack: a gold pulse on him, gold bolts to what he now hits.
+          const gold = '#ffd36b', k = this.center(ev.moved);
+          for (let i = 0; i < 3; i++) this.ring(k.x, k.y, { color: i % 2 ? '#ffffff' : gold, maxR: k.s * (0.8 + i * 0.3), life: 0.8, width: 6, delay: 0.3 + i * 0.15 });
+          this.burst(k.x, k.y - k.s * 0.3, { count: 30, speed: 200, angle: -Math.PI / 2, spread: 1.4, colors: [gold, '#fff3c4', '#ffffff'], gravity: -120, life: 1.2, size: 4 });
+          (ev.kingTargets || []).forEach((sq, i) => this.prong(ev.moved, sq, { color: gold, life: 1.6, delay: 0.35 + i * 0.1 }));
+          this.edgeGlow('rgba(255, 196, 80, ', 1.4, 0.7);
+          this.banner("KING'S DISCOVERY!", gold, 2.2);
+          break;
+        }
         this.banner(ev.check ? 'DISCOVERED CHECK!' : 'DISCOVERED ATTACK!', col, 2);
         break;
       }
@@ -1114,11 +1480,43 @@ export class Effects {
         this.banner('QUEEN TRAPPED!', col, 2.2);
         break;
       }
-      case 'stalemate':
+      case 'stalemate': {
+        // Frozen: nobody can win, the stalemated king can't move, the board ices over.
+        const ice = '#bfe8ff';
+        this.freeze();
+        if (ev.square) {
+          this.iceBlock(ev.square);
+          (ev.frozen || []).forEach((sq, i) => this.cross(sq, '#d8efff', { life: 2.4, delay: 0.6 + i * 0.07 }));
+          const k = this.center(ev.square);
+          this.ring(k.x, k.y, { color: ice, maxR: k.s * 1.4, life: 0.9, width: 6, delay: 0.4 });
+          setTimeout(() => this.burst(k.x, k.y, { count: 40, speed: 160, colors: ['#ffffff', ice, '#8fd4ff'], gravity: 60, life: 1.4, size: 4 }), 450);
+        }
+        this.edgeGlow('rgba(150, 215, 255, ', 3, 0.9);
+        this.banner('STALEMATE!', ice, 3.2);
+        break;
+      }
       case 'draw':
         this.edgeGlow('rgba(120, 200, 255, ', 2, 0.8);
         this.banner(ev.type === 'stalemate' ? 'STALEMATE' : 'DRAW', '#8fd4ff', 2.4);
         break;
+      case 'timeout': {
+        // Flag fell: the hourglass drains and shatters, the flagged king's clock stops at twelve.
+        const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
+        const sand = ['#ffe2a0', '#f0a13a', '#ffd36b'];
+        if (ev.square) setTimeout(() => this.stopwatch(ev.square), 250);
+        this.hourglass({
+          onShatter: (cx, cy, size) => {
+            this.shards(cx, cy, size);
+            this.burst(cx, cy, { count: 110, speed: size * 0.9, colors: sand, gravity: size * 1.4, life: 1.6, size: 5 });
+            this.ring(cx, cy, { color: '#ff4a5a', maxR: size * 0.45, life: 0.8, width: 8 });
+            if (ev.square) { this.squareFlash(ev.square, PALETTE.red, 0.9); const k = this.center(ev.square); this.ring(k.x, k.y, { color: '#ff4a5a', maxR: k.s * 1.2, life: 0.7, width: 5 }); }
+            this.shake = Math.max(this.shake, 0.5);
+            this.edgeGlow(win.glow, 2, 0.9);
+            this.banner(ev.text || 'TIME OUT!', ev.winner ? win.main : '#ffb347', 2.6);
+          },
+        });
+        break;
+      }
       case 'gameover': {
         const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
         this.edgeGlow(win.glow, 2, 0.9);

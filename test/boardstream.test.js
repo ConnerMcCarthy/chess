@@ -52,3 +52,12 @@ test('draw offers and chat produce no moves', () => {
   assert.ok(a.feed(state('e2e4', { wdraw: true })).every((m) => !m.lm));
   assert.deepEqual(a.feed({ type: 'chatLine', text: 'hi' }), []);
 });
+
+test('passes on the speed and move count (for the low-clock warning)', () => {
+  const a = new BoardStreamAdapter(Chess, 'white');
+  const first = a.feed({ ...full('e2e4 e7e5'), speed: 'blitz' });
+  assert.equal(first[0].speed, 'blitz');
+  assert.equal(first.at(-1).turns, 2);
+  const next = a.feed(state('e2e4 e7e5 g1f3'));
+  assert.equal(next[0].turns, 3);
+});

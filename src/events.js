@@ -1,7 +1,7 @@
 // Pure game logic: turns a Lichess stream update into visual events.
 // No DOM here, so it can be tested in Node.
 
-import { attackersOf, detectTactics, mateKind } from './tactics.js';
+import { attackersOf, attacks, detectTactics, mateKind } from './tactics.js';
 
 const FILES = 'abcdefgh';
 
@@ -99,13 +99,21 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
     } else if (game.inCheck()) {
       events.push({ type: 'check', square: kingSquare(fen, game.turn()), color });
     } else if (game.isStalemate()) {
-      events.push({ type: 'stalemate' });
+      // The stalemated king and the empty or enemy squares around it that it can't go to (for the effect).
+      const ksq = kingSquare(fen, game.turn()), after = boardFromFen(fen), kf = FILES.indexOf(ksq[0]), kr = Number(ksq[1]);
+      const frozen = [];
+      for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) {
+        const f = kf + df, r = kr + dr, sq = FILES[f] + r;
+        if ((df || dr) && f >= 0 && f < 8 && r >= 1 && r <= 8 && !(after[sq] && isWhite(after[sq]) === (game.turn() === 'w'))) frozen.push(sq);
+      }
+      events.push({ type: 'stalemate', square: ksq, frozen, color });
     }
   } catch { /* bad FEN: skip check detection */ }
 
   // Tactics made by the moved piece (octopus, fork, pin). Not after mate (that's the show) or castling.
   if (!mate && !castled) {
     try { events.push(...detectTactics(boardFromFen(fen), to, { before, from })); } catch { /* ignore */ }
+    try { const pa = pinAttack(fen, to, Chess); if (pa) events.push(pa); } catch { /* ignore */ }
   }
   return events;
 }
@@ -133,6 +141,78 @@ export function castleSides(fen, board, color, kingSq) {
     if (board['a' + home] === rook) sides.add('q');
   }
   return [...sides];
+}
+
+const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+
+// No escape: the moved piece attacks a pinned piece worth more than itself, nothing can take the attacker, and
+// the pinned piece has nowhere safe to go (e.g. a pawn pushed against a knight pinned to its king).
+// Uses chess.js for legality, so pins and captures are judged exactly.
+export function pinAttack(fen, to, Chess) {
+  const board = boardFromFen(fen);
+  const mover = board[to];
+  if (!mover) return null;
+  const color = isWhite(mover) ? 'w' : 'b', enemy = color === 'w' ? 'b' : 'w';
+  const own = (p, c) => (c === 'w') === isWhite(p);
+  const game = new Chess(withoutCastling(fen));
+  if (game.turn() !== enemy) return null;
+  if (game.moves({ verbose: true }).some((m) => m.to === to)) return null;   // the attacker can be taken
+  const kind = mover.toLowerCase();
+  for (const target of attacks(board, to)) {
+    const tp = board[target];
+    if (!tp || !own(tp, enemy) || tp.toLowerCase() === 'k' || VALUE[tp.toLowerCase()] <= VALUE[kind]) continue;
+    // Pinned: a slider of ours sees through it to their king, or to their queen when the slider is cheaper.
+    const without = { ...board };
+    delete without[target];
+    let pin = null;
+    for (const [s, p] of Object.entries(board)) {
+      if (!own(p, color) || !'brq'.includes(p.toLowerCase())) continue;
+      const seen = attacks(without, s).filter((x) => !attacks(board, s).includes(x));
+      const behind = seen.find((x) => board[x] && own(board[x], enemy) && (board[x].toLowerCase() === 'k' || (board[x].toLowerCase() === 'q' && VALUE[p.toLowerCase()] < 9 && tp.toLowerCase() !== 'q')));
+      if (behind) { pin = { pinner: s, behind }; break; }
+    }
+    if (!pin) continue;
+    // Nowhere safe to go: every legal move of the pinned piece lands on a square we attack.
+    const escapes = game.moves({ square: target, verbose: true }).some((m) => {
+      const g = new Chess(game.fen());
+      g.move(m);
+      return !g.isAttacked(m.to, color);
+    });
+    if (escapes) continue;
+    return { type: 'pinAttack', square: to, target, pinner: pin.pinner, behind: pin.behind, color, piece: kind };
+  }
+  return null;
+}
+
+// Lichess's speed for a time control (seconds): estimated game time = initial + 40 × increment.
+export function speedOf(initial, increment = 0) {
+  if (typeof initial !== 'number') return null;
+  const est = initial + 40 * increment;
+  return est < 30 ? 'ultraBullet' : est < 180 ? 'bullet' : est < 480 ? 'blitz' : est < 1500 ? 'rapid' : 'classical';
+}
+
+// When your clock counts as low (ms): the clock turns red and the board's edge pulses.
+const LOW_CLOCK = { ultraBullet: 5000, bullet: 5000, blitz: 10000, rapid: 30000, classical: 60000, correspondence: 0 };
+export function lowClockMs(speed) { return LOW_CLOCK[speed] ?? 10000; }
+
+// Heartbeat strength (0..1) for `ms` left with a low-clock threshold of `low` ms: starts softly, full near zero.
+export function lowTimeLevel(ms, low) {
+  return low > 0 && ms != null && ms <= low ? Math.min(1, 1.15 - ms / low) : 0;
+}
+
+// True when the position itself ends the game: checkmate, stalemate, insufficient material or the 50-move rule.
+// (Repetition needs the move history; Lichess's game-end message covers it.) Unknown variants count as not over.
+export function positionOver(fen, Chess) {
+  try { return new Chess(withoutCastling(fen)).isGameOver(); } catch { return false; }
+}
+
+// Watching someone else's game: in the fast speeds the pulse would flick on and off with every move, so it waits
+// until both players are low (5s UltraBullet, 10s bullet) and then stays on. Slower speeds follow the side to move.
+const BOTH_LOW = { ultraBullet: 5000, bullet: 10000 };
+export function watchLowLevel(wMs, bMs, toMove, speed) {
+  const both = BOTH_LOW[speed];
+  if (both) return wMs != null && bMs != null && Math.max(wMs, bMs) <= both ? lowTimeLevel(Math.min(wMs, bMs), both) : 0;
+  return lowTimeLevel(toMove === 'white' ? wMs : bMs, lowClockMs(speed));
 }
 
 export function withoutCastling(fen) {

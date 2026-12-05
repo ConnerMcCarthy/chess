@@ -62,3 +62,66 @@ test('castling lost: a check drives out a king that could still castle', () => {
   const lichess = analyzeMove('r3k2r/8/8/8/8/8/8/4R1K1 b', 'r6r/3k4/8/8/8/8/8/4R1K1 w', 'e8d7', Chess).find((e) => e.type === 'uncastled');
   assert.deepEqual(lichess.lost.sort(), ['c8', 'g8']);
 });
+
+test('low clock thresholds by speed', async () => {
+  const { speedOf, lowClockMs, lowTimeLevel } = await import('../src/events.js');
+  assert.equal(speedOf(15, 0), 'ultraBullet');
+  assert.equal(speedOf(30, 0), 'bullet');
+  assert.equal(speedOf(60, 1), 'bullet');
+  assert.equal(speedOf(180, 2), 'blitz');
+  assert.equal(speedOf(600, 5), 'rapid');
+  assert.equal(speedOf(1800, 20), 'classical');
+  assert.deepEqual(['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'].map(lowClockMs), [5000, 5000, 10000, 30000, 60000]);
+  assert.equal(lowClockMs('correspondence'), 0);
+  assert.equal(lowTimeLevel(31000, 30000), 0);        // rapid, 31s: not yet
+  assert.ok(lowTimeLevel(29000, 30000) > 0);          // rapid, 29s: pulsing
+  assert.equal(lowTimeLevel(1000, 30000), 1);          // nearly out: full strength
+  assert.equal(lowTimeLevel(1000, 0), 0);              // correspondence: never
+});
+
+test("king moves: a discovered attack only counts when the king also hits an undefended piece", () => {
+  const evs = (before, san) => { const g = new Chess(before); const m = g.move(san); return analyzeMove(before, g.fen(), m.from + m.to, Chess); };
+  // Skewer: the king steps out of the rook check, uncovering h8 against the a8 rook, which simply takes h8.
+  assert.ok(!evs('R3k2r/8/8/8/8/8/8/6K1 b k - 0 1', 'Kd7').some((e) => e.type === 'discovered'));
+  // Kd3 uncovers the e1 rook on the loose e6 bishop and attacks the loose c2 knight: a real double threat.
+  const d = evs('7k/8/4b3/8/8/8/2n1K3/4R3 w - - 0 1', 'Kd3').find((e) => e.type === 'discovered');
+  assert.equal(d.king, true);
+  assert.equal(d.target, 'e6');
+  assert.deepEqual(d.kingTargets, ['c2']);
+});
+
+test('no escape: a pawn attacks a pinned piece that cannot move and the pawn cannot be taken', () => {
+  const evs = (before, san) => { const g = new Chess(before); const m = g.move(san); return analyzeMove(before, g.fen(), m.from + m.to, Chess); };
+  // Bb5 pins the c6 knight to the king; d5 attacks it and nothing can take the pawn (d6 blocks the queen).
+  const pa = evs('r1bqkbnr/ppp2ppp/2np4/1B6/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', 'd5').find((e) => e.type === 'pinAttack');
+  assert.deepEqual([pa.target, pa.pinner, pa.behind], ['c6', 'b5', 'e8']);
+  // Same, but without d6 the queen can take the pawn: nothing.
+  assert.ok(!evs('r1bqkbnr/ppp2ppp/2n5/1B6/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', 'd5').some((e) => e.type === 'pinAttack'));
+  // Not pinned (no bishop on b5): the knight just moves away.
+  assert.ok(!evs('r1bqkbnr/ppp2ppp/2np4/8/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', 'd5').some((e) => e.type === 'pinAttack'));
+});
+
+test('stalemate carries the king and the squares it cannot go to', () => {
+  const g = new Chess('7k/8/6K1/8/8/8/5Q2/8 w - - 0 1'); g.move('Qf7');
+  const st = analyzeMove('7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', g.fen(), 'f2f7', Chess).find((e) => e.type === 'stalemate');
+  assert.equal(st.square, 'h8');
+  assert.deepEqual(st.frozen.sort(), ['g7', 'g8', 'h7']);
+});
+
+test('watched games: fast speeds pulse only when both players are low', async () => {
+  const { watchLowLevel } = await import('../src/events.js');
+  assert.equal(watchLowLevel(3000, 7000, 'white', 'ultraBullet'), 0);    // only one under 5s
+  assert.ok(watchLowLevel(3000, 4000, 'black', 'ultraBullet') > 0);      // both under 5s
+  assert.equal(watchLowLevel(4000, 12000, 'white', 'bullet'), 0);        // bullet: both under 10s
+  assert.ok(watchLowLevel(9000, 8000, 'white', 'bullet') > 0);
+  assert.ok(watchLowLevel(8000, 60000, 'white', 'blitz') > 0);           // blitz: side to move
+  assert.equal(watchLowLevel(8000, 60000, 'black', 'blitz'), 0);
+});
+
+test('positionOver: mate, stalemate and dead draws end the game', async () => {
+  const { positionOver } = await import('../src/events.js');
+  assert.equal(positionOver('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3', Chess), true);   // fool's mate
+  assert.equal(positionOver('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', Chess), true);                               // stalemate
+  assert.equal(positionOver('8/8/4k3/8/8/4K3/8/8 w - - 0 1', Chess), true);                                // bare kings
+  assert.equal(positionOver('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', Chess), false);
+});

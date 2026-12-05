@@ -34,6 +34,5 @@ writeFileSync(`dist/assets/${jsName}`, playJs);
 writeFileSync(`dist/assets/${cssName}`, playCss);
 writeFileSync('dist/index.html', readFileSync('src/play/index.html', 'utf8').replace('__JS__', jsName).replace('__CSS__', cssName));
 cpSync('src/assets/pieces', 'dist/assets/pieces', { recursive: true });
-cpSync('src/assets/sounds', 'dist/assets/sounds', { recursive: true });
 
 console.log(`dist/ built: overlay ${(overlay.length / 1024).toFixed(1)} KB, ${jsName} ${(playJs.length / 1024).toFixed(1)} KB`);

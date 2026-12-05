@@ -3,7 +3,7 @@
 //   tv:<channel>  /api/tv/{channel}/feed  live; follows the channel to its next game automatically
 //   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
 import { Chess } from 'chess.js';
-import { analyzeMove, boardFromFen, withoutCastling } from '../events.js';
+import { analyzeMove, boardFromFen, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
 import { Board } from './board.js';
 import { HOST, readNdjson } from './lichess.js';
 
@@ -166,10 +166,12 @@ export class WatchView {
 
   setPosition(fen, lm, effects) {
     if (!fen) return;
-    if (!fen.includes(' ')) fen += ' w';  // TV sometimes sends placement only (no castling field: see castleSides)
+    const turnKnown = fen.includes(' ');
+    if (!turnKnown) fen += ' w';  // TV sometimes sends placement only (no castling field: see castleSides)
     const prev = this.fen;
     this.fen = fen;
     this.lastMove = lm || null;
+    this.over = turnKnown && positionOver(fen, Chess);   // mate, stalemate or a dead draw: no low-clock pulse from here on
     if (effects && this.fx) {
       const kingTo = lm.slice(2, 4), mover = boardFromFen(prev)[lm.slice(0, 2)];
       if (this.variant === 'kingOfTheHill' && mover?.toLowerCase() === 'k' && HILL.includes(kingTo)) {
@@ -196,6 +198,11 @@ export class WatchView {
       return;
     }
     const w = winner === 'white' ? 'w' : winner === 'black' ? 'b' : null;
+    if (status === 'outoftime') {
+      const flagged = w ? (w === 'w' ? 'b' : 'w') : this.turn()[0];
+      this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged) });
+      return;
+    }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
     this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text });
   }
@@ -225,12 +232,22 @@ export class WatchView {
   }
 
   renderClocks() {
+    const tvSpeed = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', ultraBullet: 'ultraBullet' }[this.source.tv];
+    const speed = this.tc ? speedOf(this.tc.limit, this.tc.increment) : tvSpeed;
+    const low = lowClockMs(speed);
     for (const el of this.root.querySelectorAll('.clock')) {
       const c = el.dataset.color, ms = this.clockMs(c);
       el.textContent = fmtClock(ms);
       const running = this.status === 'started' && this.turn() === c && !!this.lastMove;
       el.classList.toggle('running', running);
-      el.classList.toggle('low', ms != null && ms < 20000);
+      el.classList.toggle('low', ms != null && ms <= low);
+    }
+    // No side is "mine" here (see watchLowLevel for when it pulses).
+    if (this.fx) {
+      // Off once the game is over: an end message, a finished position, a king on the hill or a flag at 0:00.
+      const flagged = (this.clockMs(this.turn()) ?? 1) <= 0;
+      const live = this.status === 'started' && !!this.lastMove && !this.over && !this.hillShown && !flagged;
+      this.fx.lowTime = live ? watchLowLevel(this.clockMs('white'), this.clockMs('black'), this.turn(), speed) : 0;
     }
   }
 

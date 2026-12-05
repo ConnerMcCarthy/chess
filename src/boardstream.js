@@ -17,6 +17,7 @@ export class BoardStreamAdapter {
       const out = [{
         players: { white: { user: { id: msg.white?.id } }, black: { user: { id: msg.black?.id } } },
         myColor: this.myColor,
+        speed: msg.speed,
       }];
       return out.concat(this.state(msg.state, true));
     }
@@ -35,15 +36,15 @@ export class BoardStreamAdapter {
       this.chess = new this.Chess(this.initialFen);
       for (const uci of moves) if (!this.apply(uci)) break;
       this.applied = moves.length;
-      out.push({ fen: this.chess.fen(), ...clocks });
+      out.push({ fen: this.chess.fen(), turns: this.applied, ...clocks });
     } else {
       for (const uci of moves.slice(this.applied)) {
         const lm = this.apply(uci);
         if (!lm) break;
-        out.push({ fen: this.chess.fen(), lm, ...clocks });
+        out.push({ fen: this.chess.fen(), lm, turns: ++this.applied, ...clocks });
       }
+      if (!out.length) out.push(clocks);  // clock-only update
       this.applied = moves.length;
-      if (moves.length === this.applied && !out.length) out.push(clocks);  // clock-only update
     }
 
     if (st.status && st.status !== 'started' && st.status !== 'created') {

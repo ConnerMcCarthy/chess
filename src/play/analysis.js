@@ -19,6 +19,7 @@ export const PRESETS = [
   { name: 'Capture', fen: 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', move: 'e4d5' },
   { name: 'Castle', fen: 'r3k2r/pppq1ppp/2npbn2/4p3/4P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1', move: 'e1g1' },
   { name: 'Promotion', fen: '8/P5k1/8/8/8/8/6K1/8 w - - 0 1', move: 'a7a8q' },
+  { name: 'Underpromotion', fen: '8/5P2/8/8/8/8/8/k5K1 w - - 0 1', move: 'f7f8n' },
   { name: 'Check', fen: 'rnbqkbnr/ppppp1pp/5p2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', move: 'd1h5' },
   { name: 'Fork', fen: '2r3k1/8/8/5N2/8/8/8/6K1 w - - 0 1', move: 'f5e7' },
   { name: 'Royal fork', fen: '2q1k3/8/8/8/4N3/8/8/7K w - - 0 1', move: 'e4d6' },
@@ -26,11 +27,15 @@ export const PRESETS = [
   { name: 'Bishop pin', fen: '4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1', move: 'f1b5' },
   { name: 'Rook pin', fen: '4k3/8/4n3/8/8/8/8/R4K2 w - - 0 1', move: 'a1e1' },
   { name: 'Queen pin', fen: '4k3/8/2n5/8/8/8/8/3QK3 w - - 0 1', move: 'd1a4' },
+  { name: 'No escape', fen: 'r1bqkbnr/ppp2ppp/2np4/1B6/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', move: 'd4d5' },
   { name: 'Trapped queen', fen: '6kq/7p/8/8/8/8/1P6/4B1K1 w - - 0 1', move: 'e1c3' },
   { name: 'Skewer', fen: '4k2q/8/8/8/8/8/8/R5K1 w - - 0 1', move: 'a1a8' },
   { name: 'Discovered attack', fen: 'k7/8/5q2/8/8/2N5/1B6/K7 w - - 0 1', move: 'c3e2' },
+  { name: "King's discovery", fen: '7k/8/4b3/8/8/8/2n1K3/4R3 w - - 0 1', move: 'e2d3' },
   { name: 'Discovered check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4c5' },
   { name: 'Double check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4f6' },
+  { name: 'Time out', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'timeout', winner: 'b', square: 'e1' } },
+  { name: 'Stalemate', fen: '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', move: 'f2f7' },
   { name: 'Checkmate', fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', move: 'd8h4' },
   { name: 'Smothered mate', fen: '6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', move: 'g5f7' },
   { name: 'Castling lost', fen: '4k2r/8/8/8/8/8/8/4R1K1 b k - 0 1', move: 'e8d7' },
@@ -167,7 +172,8 @@ export class AnalysisView {
     this.reset(p.variant || 'standard', p.fen);
     this.save();
     this.render();
-    setTimeout(() => this.play(p.move, true), 450);
+    if (p.effect) setTimeout(() => this.fx.play(p.effect), 450);   // not a move: e.g. a flag falling
+    else setTimeout(() => this.play(p.move, true), 450);
   }
 
   // ---------- UI ----------

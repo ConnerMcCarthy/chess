@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { analyzeMove } from './events.js';
+import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel } from './events.js';
 import { Effects } from './effects.js';
 import { DEMO_GAMES } from './demo.js';
 import { BoardStreamAdapter } from './boardstream.js';
@@ -46,6 +46,9 @@ let prevFen = null;
 let gameEnded = false;
 let demoRunning = false;
 let feedMode = 'waiting for a game';  // shown in the setup panel only, never on stream
+let clockAt = null;     // last clock times from Lichess: { wc, bc (seconds), at }
+let speed = null;       // the game's speed, for the low-clock threshold
+let movesSeen = 0;      // moves played in the game (clocks run once both sides have moved)
 
 const fx = new Effects(document.getElementById('fx'), () => cfg.board, () => orientation);
 const statusEl = document.getElementById('status');
@@ -63,6 +66,7 @@ function handleLine(msg) {
     const me = cfg.user.toLowerCase();
     myColor = msg.myColor || (msg.players.white?.user?.id === me ? 'white' : msg.players.black?.user?.id === me ? 'black' : null);
     orientation = cfg.flip ? 'black' : (myColor || 'white');
+    speed = msg.speed || speedOf(msg.clock?.initial, msg.clock?.increment);
   }
 
   if (msg.fen) {
@@ -72,14 +76,15 @@ function handleLine(msg) {
       for (const ev of events) fx.play(ev);
       if (events.some((e) => e.type === 'checkmate' || e.type === 'stalemate')) gameEnded = true;
     }
+    if (fen && positionOver(fen, Chess)) gameEnded = true;   // also dead draws, and games joined after the end
     if (fen) prevFen = fen;
+    if (typeof msg.turns === 'number') movesSeen = msg.turns;
+    else if (fen && msg.lm) movesSeen++;
   }
 
-  // Low-clock heartbeat, only for your own clock.
-  if (typeof msg.wc === 'number') {
-    const mine = myColor === 'white' ? msg.wc : myColor === 'black' ? msg.bc : undefined;
-    fx.lowTime = typeof mine === 'number' && mine <= 10 && !gameEnded ? Math.min(1, 1.15 - mine / 10) : 0;
-  }
+  // Lichess only sends clock times with each move, so remember them and count down locally (see tickLowTime).
+  if (typeof msg.wc === 'number') clockAt = { wc: msg.wc, bc: msg.bc, at: performance.now() };
+  tickLowTime();
 
   const st = typeof msg.status === 'string' ? msg.status : msg.status?.name;
   if (st && !['created', 'started'].includes(st) && prevFen && !gameEnded) {
@@ -89,6 +94,11 @@ function handleLine(msg) {
     const winner = msg.winner === 'white' ? 'w' : msg.winner === 'black' ? 'b' : null;
     let text = END_TEXT[st] || 'GAME OVER';
     if (myColor && msg.winner) text = msg.winner === myColor ? 'VICTORY' : text;
+    if (st === 'outoftime') {
+      const flagged = winner ? (winner === 'w' ? 'b' : 'w') : (prevFen.split(' ')[1] || 'w');
+      fx.play({ type: 'timeout', winner, square: kingSquare(prevFen, flagged), text: text === END_TEXT.outoftime ? 'TIME OUT!' : text });
+      return;
+    }
     fx.play({ type: st === 'draw' ? 'draw' : 'gameover', winner, text });
   }
 }
@@ -120,7 +130,20 @@ async function readNdjson(res, onMsg) {
   }
 }
 
-function resetGame() { prevFen = null; gameEnded = false; fx.lowTime = 0; }
+function resetGame() { prevFen = null; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; movesSeen = 0; }
+
+// Low-clock heartbeat from the last clock times, counted down for the side to move. In your own game it follows
+// your clock; when watching someone else (TV) it follows whoever is to move.
+// Thresholds by speed: 5s bullet / UltraBullet, 10s blitz, 30s rapid, 1 minute classical.
+function tickLowTime() {
+  if (!clockAt || gameEnded || !prevFen) { fx.lowTime = 0; return; }
+  const toMove = (prevFen.split(' ')[1] || 'w') === 'w' ? 'white' : 'black';
+  const left = (c) => (c === 'white' ? clockAt.wc : clockAt.bc) * 1000
+    - (c === toMove && movesSeen >= 2 ? performance.now() - clockAt.at : 0);   // Lichess starts clocks after both first moves
+  if (left(toMove) <= 0) { fx.lowTime = 0; return; }   // flagged: the game is over even before Lichess says so
+  fx.lowTime = myColor ? lowTimeLevel(left(myColor), lowClockMs(speed)) : watchLowLevel(left('white'), left('black'), toMove, speed);
+}
+setInterval(tickLowTime, 200);
 
 // Real-time feed for your own game (needs a token with board:play). Returns false if Lichess refuses it.
 async function streamBoard(id, color, signal) {
@@ -155,7 +178,7 @@ async function followGame(id, color, boardOk) {
   } catch (e) {
     if (e.name !== 'AbortError') { console.warn(e); status(`Could not follow game: ${e.message}`); }
   } finally {
-    if (current === me) { current = null; fx.lowTime = 0; feedMode = 'waiting for a game'; }
+    if (current === me) { current = null; clockAt = null; fx.lowTime = 0; feedMode = 'waiting for a game'; }
   }
   return gameEnded;
 }
@@ -323,6 +346,7 @@ addEventListener('keydown', (e) => {
       7: { type: 'gameover', winner: 'w', text: 'VICTORY' },
       9: { type: 'fork', square: 'e7', targets: ['g8', 'c8'], color: 'w', piece: 'n' },
       0: { type: 'octopus', square: 'd6', targets: ['e8', 'b7', 'f7', 'b5'], color: 'w' },
+      t: { type: 'timeout', winner: 'b', square: 'e1' },
       p: { type: 'pin', square: 'b5', pinned: 'c6', behind: 'e8', color: 'w', absolute: true },
     };
     if (tests[k]) fx.play(tests[k]);

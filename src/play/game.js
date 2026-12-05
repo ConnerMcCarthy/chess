@@ -1,6 +1,6 @@
 // One live game: streams state from Lichess, renders board/clocks/moves, sends moves, fires effects.
 import { Chess } from 'chess.js';
-import { analyzeMove } from '../events.js';
+import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel } from '../events.js';
 import { Chess960 } from '../chess960.js';
 
 // Tabs of this site tell each other which game they're following (see GameView.connect).
@@ -20,7 +20,7 @@ const END_TEXT = {
   variantEnd: 'King reached the hill', cheat: 'Game over', unknownFinish: 'Game over',
 };
 // Event types from detectTactics: these make up the post-game highlights.
-const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'uncastled']);
+const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'uncastled', 'pinAttack']);
 const HL_DELAY = 4000, HL_STEP = 3300;
 const BANNER = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED', noStart: 'ABORTED' };
 
@@ -298,6 +298,12 @@ export class GameView {
     const w = this.winner === 'white' ? 'w' : this.winner === 'black' ? 'b' : null;
     let text = BANNER[this.status] || 'GAME OVER';
     if (this.winner && this.myColor) text = this.winner === this.myColor ? 'VICTORY' : text;
+    if (this.status === 'outoftime') {
+      // The flagged side: the loser, or (a draw on time against bare material) whoever was to move.
+      const flagged = w ? (w === 'w' ? 'b' : 'w') : this.chess.turn();
+      this.fx.play({ type: 'timeout', winner: w, square: kingSquare(this.chess.fen(), flagged), text: text === BANNER.outoftime ? 'TIME OUT!' : text });
+      return;
+    }
     this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text });
   }
 
@@ -466,16 +472,21 @@ export class GameView {
 
   renderClocks() {
     if (!this.full?.clock && !this.clock) return;
+    // Low clock by speed: 5s bullet / UltraBullet, 10s blitz, 30s rapid, 1 minute classical.
+    const low = lowClockMs(this.full?.speed);
     for (const el of this.root.querySelectorAll('.clock')) {
       const c = el.dataset.color;
       const ms = this.clockMs(c);
       el.textContent = fmtClock(ms);
       const running = this.status === 'started' && this.moves.length >= 2 && this.chess.turn() === c[0];
       el.classList.toggle('running', running);
-      el.classList.toggle('low', ms != null && ms < 20000);
+      el.classList.toggle('low', ms != null && ms <= low);
     }
     const mine = this.myColor ? this.clockMs(this.myColor) : null;
-    this.fx.lowTime = this.status === 'started' && mine != null && mine <= 10000 ? Math.min(1, 1.15 - mine / 10000) : 0;
+    // Off once the game is over: an end message, a finished position (mate, stalemate, draw) or a flag at 0:00.
+    const toMove = this.chess.turn() === 'w' ? 'white' : 'black';
+    const over = this.status !== 'started' || this.chess.isGameOver() || (this.clockMs(toMove) ?? 1) <= 0;
+    this.fx.lowTime = !over && this.view === null ? lowTimeLevel(mine, low) : 0;
   }
 
   renderPanel() {

@@ -1,46 +1,54 @@
 // Piece move sounds. Pick a set in the header's Sound menu.
-// - Synthesized sets (no files): a piece hitting a board, modelled as a short contact noise exciting a few
-//   damped resonances, then low-passed. Each sound is rendered once and replayed with a tiny pitch variation.
-// - Lichess sets (AGPLv3+, by Enigmahack): MP3s in /assets/sounds/<set>/ (see src/assets/sounds/COPYING.md).
+// Every set is synthesized (no files): a piece landing on a board, modelled as a short contact noise exciting a
+// few damped resonances, then low-passed. All are kept muted and soft, in the style of Felt: low resonances,
+// low Q (short, no ringing), a gentle low-pass and little contact grit. Each sound is rendered once and replayed
+// with a tiny pitch variation.
 
 const KEY = 'chess-sound';
 
 // modes: [frequency Hz, Q (higher rings longer), gain]
-const SYNTH = {
-  wood: {
-    name: 'Soft wood',
-    move: { modes: [[210, 9, 1], [470, 11, 0.7], [880, 12, 0.35], [1500, 10, 0.15]], lp: 2400, contact: 0.003, grit: 0.12 },
-    capture: { modes: [[180, 9, 1], [420, 10, 0.8], [800, 12, 0.45], [1350, 10, 0.25]], lp: 3000, contact: 0.004, grit: 0.2 },
-  },
+export const SYNTH = {
   felt: {
     name: 'Felt',
     move: { modes: [[150, 6, 1], [330, 7, 0.5], [620, 6, 0.15]], lp: 1100, contact: 0.006, grit: 0.05 },
     capture: { modes: [[130, 6, 1], [300, 7, 0.6], [560, 6, 0.25]], lp: 1400, contact: 0.007, grit: 0.08 },
   },
-  block: {
-    name: 'Wood block',
-    move: { modes: [[620, 22, 1], [1240, 18, 0.35], [2050, 14, 0.15]], lp: 4500, contact: 0.002, grit: 0.1 },
-    capture: { modes: [[540, 20, 1], [1150, 18, 0.5], [1900, 14, 0.25]], lp: 5000, contact: 0.002, grit: 0.18 },
+  velvet: {
+    // deeper and softer than felt
+    name: 'Velvet',
+    move: { modes: [[120, 5, 1], [260, 6, 0.45], [500, 5, 0.12]], lp: 900, contact: 0.008, grit: 0.03 },
+    capture: { modes: [[105, 5, 1], [240, 6, 0.55], [450, 5, 0.2]], lp: 1100, contact: 0.009, grit: 0.05 },
   },
-  stone: {
-    name: 'Stone',
-    move: { modes: [[900, 30, 0.8], [2150, 34, 0.5], [3400, 30, 0.3], [300, 8, 0.6]], lp: 6000, contact: 0.0015, grit: 0.15 },
-    capture: { modes: [[820, 30, 0.8], [1980, 34, 0.6], [3200, 30, 0.35], [260, 8, 0.7]], lp: 6500, contact: 0.0015, grit: 0.25 },
+  cork: {
+    // a touch brighter, short and dry
+    name: 'Cork',
+    move: { modes: [[240, 5, 1], [520, 6, 0.4], [980, 5, 0.12]], lp: 1600, contact: 0.004, grit: 0.06 },
+    capture: { modes: [[210, 5, 1], [470, 6, 0.5], [900, 5, 0.15]], lp: 1400, contact: 0.005, grit: 0.06 },
+  },
+  leather: {
+    // a low, short thud
+    name: 'Leather',
+    move: { modes: [[170, 4, 1], [380, 5, 0.35], [760, 4, 0.1]], lp: 1300, contact: 0.005, grit: 0.08 },
+    capture: { modes: [[150, 4, 1], [350, 5, 0.45], [700, 4, 0.18]], lp: 1500, contact: 0.006, grit: 0.12 },
+  },
+  paddedWood: {
+    // wood tones, heavily damped
+    name: 'Padded wood',
+    move: { modes: [[200, 7, 1], [450, 8, 0.45], [840, 8, 0.15]], lp: 1500, contact: 0.005, grit: 0.05 },
+    capture: { modes: [[175, 7, 1], [410, 8, 0.55], [780, 8, 0.22]], lp: 1700, contact: 0.006, grit: 0.08 },
   },
 };
-const FILES = { piano: 'Lichess piano', nes: 'Lichess NES', sfx: 'Lichess SFX', futuristic: 'Lichess futuristic' };
 
-export const SOUND_SETS = [
-  ['off', 'Off'],
-  ...Object.entries(SYNTH).map(([k, v]) => [k, v.name]),
-  ...Object.entries(FILES),
-];
+export const SOUND_SETS = [['off', 'Off'], ...Object.entries(SYNTH).map(([k, v]) => [k, v.name])];
 
 function load() {
   const raw = localStorage.getItem(KEY);
   if (raw === 'off') return { set: 'off', volume: 0.7 };
   try { const s = JSON.parse(raw); if (s && SOUND_SETS.some(([k]) => k === s.set)) return { set: s.set, volume: Math.min(1, Math.max(0, +s.volume || 0)) }; } catch { /* default */ }
-  return { set: 'wood', volume: 0.7 };
+  // A saved set that no longer exists (the old wood, block, stone and Lichess sets) falls back to Felt.
+  let volume = 0.7;
+  try { const s = JSON.parse(raw); if (s && typeof s.volume === 'number') volume = Math.min(1, Math.max(0, s.volume)); } catch { /* none */ }
+  return { set: 'felt', volume };
 }
 export const sound = load();
 export function saveSound() { localStorage.setItem(KEY, JSON.stringify(sound)); prepare(); }
@@ -69,19 +77,12 @@ function prepare() {
 function getBuffer(set, kind) {
   const key = `${set}/${kind}`;
   if (!buffers.has(key)) {
-    const p = (SYNTH[set] ? render(SYNTH[set][kind], kind === 'capture') : fetchSound(set, kind))
+    const p = render(SYNTH[set][kind], kind === 'capture')
       .then((b) => { buffers.set(key, b); return b; })
       .catch((e) => { console.warn('sound', key, e); buffers.delete(key); return null; });
     buffers.set(key, p);
   }
   return buffers.get(key);
-}
-
-async function fetchSound(set, kind) {
-  const res = await fetch(`/assets/sounds/${set}/${kind === 'capture' ? 'Capture' : 'Move'}.mp3`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.arrayBuffer();
-  return new Promise((ok, fail) => ctx.decodeAudioData(data, ok, fail));
 }
 
 // Render one impact (two for a capture: the piece lands, then knocks the taken piece) to a buffer.
@@ -126,7 +127,7 @@ function playBuffer(set, kind, at = 0) {
   if (!b || b instanceof Promise) { getBuffer(set, kind); return; }
   const src = ctx.createBufferSource();
   src.buffer = b;
-  if (SYNTH[set]) src.playbackRate.value = 0.96 + Math.random() * 0.08;   // no two clicks identical
+  src.playbackRate.value = 0.96 + Math.random() * 0.08;   // no two clicks identical
   const g = ctx.createGain(); g.gain.value = sound.volume;
   src.connect(g).connect(ctx.destination);
   src.start(ctx.currentTime + 0.005 + at);
@@ -136,7 +137,7 @@ export function playMoveSound(kind) {
   if (sound.set === 'off' || !ctx || ctx.state !== 'running') return;
   if (kind === 'castle') {
     playBuffer(sound.set, 'move');
-    if (SYNTH[sound.set]) playBuffer(sound.set, 'move', 0.1);   // king then rook
+    playBuffer(sound.set, 'move', 0.1);   // king then rook
   } else {
     playBuffer(sound.set, kind === 'capture' ? 'capture' : 'move');
   }

@@ -76,14 +76,16 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
     if (kind === 'n' && big.length >= 3) {
       events.push({ type: 'octopus', square: to, targets: big, color });
     } else {
-      // Fork pairs: king + queen/rook, queen + rook, or two pieces nobody defends (pawns count).
+      // Fork pairs: king + queen/rook, queen + rook, two pieces nobody defends (pawns count), or two pieces both
+      // worth more than the forker (a pawn on bishop + rook, a knight on two rooks): defended or not, one is lost.
       const undefended = (s) => t(s) !== 'k' && attackersOf(board, s, enemy).length === 0;
+      const bigger = (s) => VALUE[t(s)] > VALUE[kind];
       const hit = new Set();
       for (let i = 0; i < targets.length; i++) {
         for (let j = i + 1; j < targets.length; j++) {
           const a = targets[i], b = targets[j];
           const pair = [t(a), t(b)].sort().join('');
-          if (pair === 'kq' || pair === 'kr' || pair === 'qr' || (undefended(a) && undefended(b))) { hit.add(a); hit.add(b); }
+          if (pair === 'kq' || pair === 'kr' || pair === 'qr' || (undefended(a) && undefended(b)) || (bigger(a) && bigger(b))) { hit.add(a); hit.add(b); }
         }
       }
       if (hit.size >= 2) {
@@ -142,7 +144,14 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
     if (checkers.length >= 2) {
       events.push({ type: 'doublecheck', king: kingSq, attackers: checkers, color });
     } else {
+      // A king move only counts when the king itself also attacks an undefended piece (a real double threat).
+      // Otherwise stepping out of a rook check would "discover" an attack on the skewering rook, which just
+      // takes the rook behind.
+      const kingHits = kind === 'k'
+        ? attacks(board, to).filter((s) => board[s] && colorOf(board[s]) === enemy && typeOf(board[s]) !== 'k' && attackersOf(board, s, enemy).length === 0)
+        : null;
       for (const [s, p] of Object.entries(board)) {
+        if (kingHits && !kingHits.length) break;
         if (s === to || colorOf(p) !== color || !['b', 'r', 'q'].includes(typeOf(p)) || before[s] !== p) continue;
         const had = new Set(attacks(before, s));
         for (const target of attacks(board, s)) {
@@ -150,7 +159,7 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
           const tt = typeOf(board[target]);
           const undefended = attackersOf(board, target, enemy).length === 0;
           if (tt === 'k' || (VALUE[tt] >= 3 && (undefended || VALUE[tt] > VALUE[typeOf(p)]))) {
-            events.push({ type: 'discovered', square: s, target, from, moved: to, color, check: tt === 'k' });
+            events.push({ type: 'discovered', square: s, target, from, moved: to, color, check: tt === 'k', ...(kingHits && { king: true, kingTargets: kingHits }) });
           }
         }
       }
