@@ -6,7 +6,8 @@
   "description": "OBS browser-source overlay that adds visual effects to your live Lichess games",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "build:public": "PUBLIC=1 node build.mjs"
   },
   "dependencies": {
     "chess.js": "^1.4.0"

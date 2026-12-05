@@ -7,7 +7,7 @@ import { SQUARES, SQUARE_BY_ID, LINES, squaresFor, lineState, dealCard } from '.
 
 const LICHESS = 'https://lichess.org';
 const params0 = new URLSearchParams(location.hash.slice(1));
-const embed = params0.get('embed') === '1';   // inside the play site's sidebar: fed by the site, its own card
+const embed = __PUBLIC__ || params0.get('embed') === '1';   // public site: only ever inside its own sidebar   // inside the play site's sidebar: fed by the site, its own card
 const STORE = embed ? 'chess-bingo-site-v1' : 'chess-bingo-v1';
 const STALE_MS = 10 * 60 * 60 * 1000;   // no new mark for 10 hours: a new night, a new card
 

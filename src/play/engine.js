@@ -3,7 +3,8 @@
 // cross-origin isolated, which threaded WASM needs. Based on Hill Lab's KothEngine, but live: a new position
 // stops the current search and starts the next one.
 
-const SCRIPT = '/hill/engine/stockfish.js';
+// The public build (chesseffects.app) has no Hill Lab: build.mjs copies the engine files to /engine/ there.
+const SCRIPT = __PUBLIC__ ? '/engine/stockfish.js' : '/hill/engine/stockfish.js';
 const UCI_VARIANT = { standard: 'chess', chess960: 'chess', kingOfTheHill: 'kingofthehill' };
 
 let scriptLoad = null;
@@ -13,7 +14,7 @@ function loadScript() {
     const s = document.createElement('script');
     s.src = SCRIPT;
     s.onload = () => (typeof window.Stockfish === 'function' ? ok() : fail(new Error('Engine script loaded but Stockfish is missing.')));
-    s.onerror = () => { scriptLoad = null; fail(new Error('Could not load the engine from Hill Lab (/hill/engine/).')); };
+    s.onerror = () => { scriptLoad = null; fail(new Error(`Could not load the engine (${SCRIPT}).`)); };
     document.head.appendChild(s);
   });
   return scriptLoad;

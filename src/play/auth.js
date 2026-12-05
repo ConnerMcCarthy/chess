@@ -1,7 +1,7 @@
 // "Log in with Lichess": OAuth2 authorization code flow with PKCE. No client registration needed.
 import { HOST } from './lichess.js';
 
-const CLIENT_ID = 'chess.connermccarthy.com';
+const CLIENT_ID = location.host;   // chess.connermccarthy.com or chesseffects.app: Lichess shows it when you log in
 const SCOPES = 'board:play';
 const TOKEN_KEY = 'chess-lichess-token';
 

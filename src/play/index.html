@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess · Play Lichess with effects</title>
+<title>__BRAND__ · Play Lichess with effects</title>
 <link rel="stylesheet" href="/assets/__CSS__">
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/#"><span class="mark">♞</span> Chess</a>
-  <nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a></nav>
+  <a class="brand" href="/#"><span class="mark">♞</span> __BRAND__</a>
+  <nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><!--private--><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a><!--/private--></nav>
+  <!--private-->
   <div class="sound-menu hdr-menu stream-menu" hidden>
     <button id="stream-toggle" class="ghost small" aria-haspopup="true" aria-expanded="false" title="Status overlay for OBS">📡 Stream</button>
     <div id="stream-panel" class="sound-panel stream-panel" hidden></div>
   </div>
+  <!--public--><div class="stream-menu" hidden><button id="stream-toggle" hidden></button><div id="stream-panel" hidden></div></div>
+  <!--/private-->
   <div class="sound-menu hdr-menu look-menu">
     <button id="look-toggle" class="ghost small" aria-haspopup="true" aria-expanded="false" title="Pieces and board colours">🎨 Board</button>
     <div id="look-panel" class="sound-panel look-panel" hidden></div>

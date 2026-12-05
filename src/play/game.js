@@ -548,7 +548,7 @@ export class GameView {
       a.push(btn('home', this.demo ? 'Back to analysis' : 'New game'));
       if (this.hl) a.push(btn('hl-stop', `Highlight ${this.hl.i + 1} of ${this.highlights.length} · Stop`, 'primary'));
       else if (this.highlights.length) a.push(btn('hl-play', `▶ Highlights (${this.highlights.length})`));
-      if (this.isHill && this.moves.length) a.push(btn('pgn', this.pgnCopied ? 'PGN copied' : 'Copy PGN'), '<a class="button" href="/hill/" target="_blank" rel="noopener">Open Hill Lab</a>');
+      if (this.isHill && this.moves.length) a.push(btn('pgn', this.pgnCopied ? 'PGN copied' : 'Copy PGN'), __PUBLIC__ ? '' : '<a class="button" href="/hill/" target="_blank" rel="noopener">Open Hill Lab</a>');
     }
     a.push(btn('flip', 'Flip board', 'ghost'));
     this.root.querySelector('.actions').innerHTML = a.join('');

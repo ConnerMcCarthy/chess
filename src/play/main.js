@@ -73,7 +73,7 @@ soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-
 const streamBtn = $('#stream-toggle'), streamPanel = $('#stream-panel');
 // The Stream menu (status overlay, bingo link, tactic counts) is only for the channel's own Lichess account.
 const STREAMER = 'majormute';
-const canStream = () => me?.id === STREAMER;
+const canStream = () => !__PUBLIC__ && me?.id === STREAMER;   // the public site has no Stream features at all
 function showStreamMenu() {
   streamBtn.closest('.stream-menu').hidden = !canStream();
   if (!canStream()) streamPanel.hidden = true;
@@ -314,7 +314,7 @@ function attachBingo() {
     dock.className = 'bingo-dock';
     bingoFrame = document.createElement('iframe');
     bingoFrame.title = 'Tactic Bingo';
-    bingoFrame.src = '/overlay/bingo/#embed=1';
+    bingoFrame.src = __PUBLIC__ ? '/bingo/' : '/overlay/bingo/#embed=1';
     dock.append(bingoFrame);
     grid.append(dock);
   } else if (!bingoOn() && dock) { dock.remove(); bingoFrame = null; }
@@ -521,8 +521,8 @@ function renderLoggedOut() {
       <p class="fine">You'll approve access on lichess.org. This site only asks to play games for you, and you can revoke it anytime in your Lichess settings.</p>
     </section>
     <section class="cards">
-      <a class="card" href="/overlay/setup/"><span class="tag">Streaming</span><h2>Chess FX overlay</h2><p>Playing on lichess.org instead? Add the same effects on top of your board in OBS.</p></a>
-      <a class="card" href="/hill/"><span class="tag">Analysis</span><h2>Hill Lab</h2><p>King of the Hill analysis with Fairy-Stockfish in your browser.</p></a>
+      ${__PUBLIC__ ? '' : `<a class="card" href="/overlay/setup/"><span class="tag">Streaming</span><h2>Chess FX overlay</h2><p>Playing on lichess.org instead? Add the same effects on top of your board in OBS.</p></a>
+      <a class="card" href="/hill/"><span class="tag">Analysis</span><h2>Hill Lab</h2><p>King of the Hill analysis with Fairy-Stockfish in your browser.</p></a>`}
     </section>
     <div class="home logged-out-watch">${watchPanel()}</div>`;
   $('#login').addEventListener('click', login);
