@@ -96,8 +96,8 @@ Play your Lichess games directly on the site, with the same effects drawn over t
   - **Smothered mate!** and **Back-rank mate!** replace the plain checkmate banner
 - **Bigger moments** (`src/moments.js`):
   - **Rooks doubled!** two rooks lined up on a file, or **Pigs on the 7th!** on the opponent's second rank
-  - **Frozen position!** every pawn on the board is blocked or would just be lost if pushed (at least two each side)
-  - **Sacrifice!** a knight or bishop given up for one or two pawns; **Exchange sac!** a rook for a knight or bishop; a rook for one to three pawns. Fires when the piece is taken, and not when it can simply be won back
+  - **Frozen pawns!** every pawn on the board is blocked or would just be lost if pushed (at least two each side)
+  - **Sacrifice!** a knight or bishop given up for one or two pawns; **Exchange sac!** a rook for a knight or bishop; **Sacrifice!** also for a rook given up for one to three pawns. Fires when the piece is taken, and not when it can simply be won back
   - **Resigned:** the beaten king's white flag falls over
   - **Upset!** a flag falls while that player was winning on the board (engine at least +3 after the game; the OBS overlay, which has no engine, uses 3 points of material)
   - **Zugzwang!** Lichess TV only: in an endgame, the side to move would hold if it could pass but every move makes things clearly worse (engine checks both, once per game, not while you have a game open in another tab)

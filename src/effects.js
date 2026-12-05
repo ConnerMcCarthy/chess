@@ -1643,21 +1643,19 @@ export class Effects {
         this.freeze({ life: 3 });
         (ev.squares || []).forEach((sq, i) => this.iceBlock(sq, { delay: 0.25 + i * 0.07, life: 2.8 }));
         this.edgeGlow('rgba(150, 215, 255, ', 2.4, 0.8);
-        this.banner('FROZEN POSITION!', ice, 2.8);
+        this.banner('FROZEN PAWNS!', ice, 2.8);
         break;
       }
       case 'sacrifice': {
         // The piece given up drifts away as a ghost, in a flare of embers.
         const col = '#ff9a3c', c = this.center(ev.square);
-        const NAME = { n: 'KNIGHT', b: 'BISHOP', r: 'ROOK' };
         this.ghost(ev.square, ev.color, ev.piece);
         this.rays(ev.square, { color: 'rgba(255, 154, 60, ', life: 2.2, count: 10 });
         this.ring(c.x, c.y, { color: col, maxR: c.s * 1.3, life: 0.8, width: 7 });
         this.burst(c.x, c.y, { count: 50, speed: 240, colors: [col, '#ffd36b', '#ffffff'], gravity: -160, life: 1.4, size: 4 });
         this.edgeGlow('rgba(255, 140, 50, ', 1.6, 0.8);
         this.shake = Math.max(this.shake, 0.25);
-        const sub = ev.exchange ? `ROOK FOR A ${NAME[ev.took]}` : `${NAME[ev.piece]} FOR ${ev.gained === 1 ? 'A PAWN' : `${ev.gained} PAWNS`}`;
-        this.banner(ev.exchange ? 'EXCHANGE SAC!' : 'SACRIFICE!', col, 2.6, { sub });
+        this.banner(ev.exchange ? 'EXCHANGE SAC!' : 'SACRIFICE!', col, 2.6);
         break;
       }
       case 'upset': {

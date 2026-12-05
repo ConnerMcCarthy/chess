@@ -41,7 +41,7 @@ export const PRESETS = [
   { name: 'Bishop sacrifice', fen: 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R2QK2R w KQ - 0 1', moves: ['d3h7', 'g8h7'] },
   { name: 'Exchange sacrifice', fen: '6k1/5ppp/5n2/8/8/8/6PP/5RK1 w - - 0 1', moves: ['f1f6', 'g7f6'] },
   { name: 'Rooks doubled', fen: '6k1/pp3ppp/8/8/8/8/PP2RPPP/R5K1 w - - 0 1', move: 'a1e1' },
-  { name: 'Frozen position', fen: '4k3/8/8/2p1p3/1pPpPp2/1P1P4/5P2/4K3 w - - 0 1', move: 'f2f3' },
+  { name: 'Frozen pawns', fen: '4k3/8/8/2p1p3/1pPpPp2/1P1P4/5P2/4K3 w - - 0 1', move: 'f2f3' },
   { name: 'Stalemate', fen: '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', move: 'f2f7' },
   { name: 'Checkmate', fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', move: 'd8h4' },
   { name: 'Smothered mate', fen: '6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', move: 'g5f7' },

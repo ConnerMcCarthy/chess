@@ -37,7 +37,7 @@ test('rooks doubled on a file or the seventh, once', () => {
   assert.equal(last('6k1/8/8/8/8/4n3/4R3/R5K1 w - - 0 1', ['a1a2'], 'doubledRooks').length, 0);
 });
 
-test('frozen position: every pawn blocked or would hang, fired when it locks', () => {
+test('frozen pawns: every pawn blocked or would hang, fired when it locks', () => {
   assert.equal(last('4k3/8/8/2p1p3/1pPpPp2/1P1P4/5P2/4K3 w - - 0 1', ['f2f3'], 'frozen').length, 1);
   assert.equal(last('4k3/8/8/2p1p3/1pPpPp2/1P1P1P2/8/4K3 w - - 0 1', ['e1e2'], 'frozen').length, 0);   // was already
   assert.equal(frozenPawns(boardFromFen('4k3/p7/8/2p1p3/1pPpPp2/1P1P1P2/8/4K3 w - - 0 1')), null);    // a7 can move
