@@ -34,7 +34,7 @@ Copy `dist/chess-fx.html` to the computer that runs OBS and use it as a **Local 
      `file:///C:/path/to/chess-fx.html?user=YourLichessName`
 4. Right-click the Browser source → **Interact**. In that window:
    - Press **C**, type your Lichess username, then drag the blue grid onto your board (drag the dot to resize, arrow keys to nudge). Click **Save & close**. Settings are saved inside OBS.
-   - Press **D** to play a demo game, or **1–7** to fire single effects (**9** fork, **0** octopus, **P** pin; the site's analysis board has every effect) and **8** to toggle the low-clock glow.
+   - Press **D** to play a demo game, or **1–7** to fire single effects (**9** fork, **0** octopus, **P** pin, **R** resign, **U** upset, **Z** zugzwang, **S** sacrifice, **O** rooks doubled, **F** frozen; the site's analysis board has every effect) and **8** to toggle the low-clock glow.
 
 Start a game on Lichess. The overlay picks it up and follows it move by move. If you play Black, it flips automatically.
 
@@ -84,7 +84,7 @@ Play your Lichess games directly on the site, with the same effects drawn over t
 - **Sidebar spacing:** on wide screens the move list and buttons sit up to 200px to the right of the board; the board itself stays where it was.
 - **Stream capture:** names, ratings and clocks sit directly above and below the board at board width, so board + both bars is one rectangle to crop in OBS.
 - **Effects:** your own moves show effects instantly (before Lichess confirms), and opponent moves show as soon as they arrive.
-- **No engine** and no evaluation anywhere (fair play).
+- **No engine during your games** (fair play). The engine is only used after a game has ended (the Upset check), on other people's Lichess TV games (Zugzwang), and on the analysis board, which locks it while you have a game in progress.
 - **Chess960:** pick it as the variant for pairing, a friend or the AI. Castle Lichess-style by dropping the king on the rook (chess.js has no 960 rules, so `src/chess960.js` adds castling rights and 960 castling on top of it).
 - **Tactic effects** (play site, watched games and the OBS overlay), from `src/tactics.js`. They fire for the piece that just moved, and only when it can't simply be taken:
   - **Octopus!** a knight attacking three or more of king/queen/rooks
@@ -94,6 +94,13 @@ Play your Lichess games directly on the site, with the same effects drawn over t
   - **Queen trapped!** a cheaper piece attacks the queen and she can't take it, block it, or run to a safe square (a cage drops over her, her escape squares get crossed out)
   - **Discovered attack! / Discovered check!** the move uncovers a bishop, rook or queen; **Double check!** two pieces give check
   - **Smothered mate!** and **Back-rank mate!** replace the plain checkmate banner
+- **Bigger moments** (`src/moments.js`):
+  - **Rooks doubled!** two rooks lined up on a file, or **Pigs on the 7th!** on the opponent's second rank
+  - **Frozen position!** every pawn on the board is blocked or would just be lost if pushed (at least two each side)
+  - **Sacrifice!** a knight or bishop given up for one or two pawns; **Exchange sac!** a rook for a knight or bishop; a rook for one to three pawns. Fires when the piece is taken, and not when it can simply be won back
+  - **Resigned:** the beaten king's white flag falls over
+  - **Upset!** a flag falls while that player was winning on the board (engine at least +3 after the game; the OBS overlay, which has no engine, uses 3 points of material)
+  - **Zugzwang!** Lichess TV only: in an endgame, the side to move would hold if it could pass but every move makes things clearly worse (engine checks both, once per game, not while you have a game open in another tab)
 - **Analysis board** (`#/analysis`, **Analysis** in the header): move both sides with every effect firing, Standard / Chess960 / King of the Hill, FEN load/copy, ◀ ▶ and arrow keys (▶ replays the move's effect), and **Test animations** buttons that set up and play each effect. **Engine**: Fairy-Stockfish in your browser (Hill Lab's engine files at `/hill/engine/`), 3 lines with eval bar and arrows; click a line to play its first move. Fair play: the engine refuses to start, and switches off, while you have a Lichess game in progress (checked every 30 seconds and when a game starts).
 - **King of the Hill:** pick it as the variant for pairing, a friend or the AI (rapid and classical only). The hill squares are marked, a king reaching the hill fires its own effect, and after the game you can **Copy PGN** and paste it into Hill Lab.
 - **Sounds:** click **Sound** in the header to pick a move sound set, set the volume, and preview Move / Capture / Castle. Sets, all muted and generated in the browser (no files): **Felt** (default), **Velvet**, **Cork**, **Leather** and **Padded wood**. Your choice is remembered. Browsers only allow audio after you click or press a key on the page. Effects have no sounds yet.

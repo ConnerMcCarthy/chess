@@ -2,6 +2,7 @@
 // No DOM here, so it can be tested in Node.
 
 import { attackersOf, attacks, detectTactics, mateKind } from './tactics.js';
+import { doubledRooks, frozenPawns, detectSacrifice } from './moments.js';
 
 const FILES = 'abcdefgh';
 
@@ -56,7 +57,8 @@ export function followsFrom(prevFen, fen, lm) {
   return true;
 }
 
-export function analyzeMove(prevFen, fen, lm, Chess) {
+// earlier (optional): FENs of the positions before prevFen, oldest first; a few are enough. Used to spot sacrifices.
+export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
   if (!lm || !prevFen) return [];
   if (!followsFrom(prevFen, fen, lm)) return [];   // not one move on from what was shown: nothing happened live
   const from = lm.slice(0, 2);
@@ -146,6 +148,17 @@ export function analyzeMove(prevFen, fen, lm, Chess) {
   if (!mate && !castled) {
     try { events.push(...detectTactics(boardFromFen(fen), to, { before, from })); } catch { /* ignore */ }
     try { const pa = pinAttack(fen, to, Chess); if (pa) events.push(pa); } catch { /* ignore */ }
+  }
+
+  // Bigger moments (see moments.js). Pushed last: their banners matter more than a tactic's.
+  if (!mate && !castled) {
+    const after = boardFromFen(fen);
+    try { const d = doubledRooks(before, after, from, to); if (d) events.push(d); } catch { /* ignore */ }
+    try {
+      const frozen = frozenPawns(after);
+      if (frozen && !frozenPawns(before) && !events.some((e) => e.type === 'stalemate')) events.push({ type: 'frozen', squares: frozen, color });
+    } catch { /* ignore */ }
+    try { const sac = detectSacrifice(earlier, prevFen, fen, lm); if (sac) events.push(sac); } catch { /* ignore */ }
   }
   return events;
 }

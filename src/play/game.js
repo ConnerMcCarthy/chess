@@ -14,6 +14,7 @@ tabs.addEventListener('message', (e) => {
 });
 import { Board } from './board.js';
 import { announce, materialHtml, moveLabel } from './live.js';
+import { upsetCheck } from './judge.js';
 
 const END_TEXT = {
   mate: 'Checkmate', resign: 'Resignation', stalemate: 'Stalemate', timeout: 'Opponent left', draw: 'Draw',
@@ -53,10 +54,12 @@ export class GameView {
   // ---------- lifecycle ----------
   async open(id) {
     this.close();
+    this.closed = false;
     this.id = id;
     this.full = null;
     this.chess = new Chess();   // replaced once the game's variant and start position are known
     this.moves = [];             // moves shown on the board (may include our optimistic move)
+    this.befores = [];           // the position before each of those moves (FENs), for sacrifices
     this.status = 'started';
     this.winner = null;
     this.clock = null;           // { wtime, btime, at }
@@ -131,7 +134,9 @@ export class GameView {
     this.reconnecting = false;
     clearInterval(this.tick);
     clearTimeout(this.hlTimer);
+    clearTimeout(this.upsetTimer);
     this.hl = null;
+    this.closed = true;
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     if (this.onKey) removeEventListener('keydown', this.onKey);
     this.fx.lowTime = 0;
@@ -196,6 +201,7 @@ export class GameView {
   rebuild(moves) {
     this.chess = this.newPosition();
     this.moves = [];
+    this.befores = [];
     for (const uci of moves) if (!this.playMove(uci, false)) break;
   }
 
@@ -216,6 +222,8 @@ export class GameView {
     const m = this.applyUci(this.chess, uci);
     if (!m) return false;
     this.moves.push(uci);
+    const earlier = this.befores.slice(-3);
+    this.befores.push(before);
     if (effects) {
       if (this.isHill && m.piece === 'k' && ['d4', 'e4', 'd5', 'e5'].includes(m.to)) {
         // King of the Hill win: show it right away instead of waiting for Lichess's game-over message.
@@ -223,7 +231,7 @@ export class GameView {
         this.fx.play({ type: 'move', from: m.from, to: m.to, color: m.color, piece: 'k' });
         this.fx.play({ type: 'hill', square: m.to, winner: m.color });
       } else {
-        const events = analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess);
+        const events = analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess, { earlier });
         for (const ev of events) this.fx.play(ev);
         const who = this.full?.[m.color === 'w' ? 'white' : 'black'];
         const name = who?.aiLevel ? `AI level ${who.aiLevel}` : who?.name || '';
@@ -308,8 +316,20 @@ export class GameView {
       // The flagged side: the loser, or (a draw on time against bare material) whoever was to move.
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.chess.turn();
       this.fx.play({ type: 'timeout', winner: w, square: kingSquare(this.chess.fen(), flagged), text: text === BANNER.outoftime ? 'TIME OUT!' : text, sub });
+      // Winning on the board but out of time: an UPSET, once the time-out banner has had its moment. (The game is
+      // over, so asking the engine is fine.)
+      if (w && !this.isHill) {
+        const fen = this.chess.fen(), id = this.id, at = performance.now();
+        upsetCheck(`${fen.split(' ')[0]} ${flagged} - - 0 1`, flagged, this.is960 ? 'chess960' : 'standard').then((u) => {
+          if (u && this.id === id && !this.closed) this.upsetTimer = setTimeout(() => this.fx.play({ type: 'upset', winner: w, square: kingSquare(fen, flagged), sub: u.sub }), Math.max(0, 3600 - (performance.now() - at)));
+        }).catch(() => {});
+      }
       const who = this.full?.[flagged === 'w' ? 'white' : 'black'];
       announce({ events: [{ type: 'timeout' }], where: who?.name ? `${who.name} flagged` : 'Flag fell', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
+      return;
+    }
+    if (this.status === 'resign') {
+      this.fx.play({ type: 'resign', winner: w, text, square: w ? kingSquare(this.chess.fen(), w === 'w' ? 'b' : 'w') : null, sub });
       return;
     }
     this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }) });
@@ -335,7 +355,7 @@ export class GameView {
     this.renderPanel();
     if (n === cur + 1) {
       const pos = this.positionAt(n - 1), beforeFen = pos.fen(), m = this.applyUci(pos, this.moves[n - 1]);
-      if (m) for (const ev of analyzeMove(beforeFen, pos.fen(), m.from + m.to + (m.promotion || ''), Chess)) this.fx.play(ev);
+      if (m) for (const ev of analyzeMove(beforeFen, pos.fen(), m.from + m.to + (m.promotion || ''), Chess, { earlier: this.befores.slice(Math.max(0, n - 4), n - 1) })) this.fx.play(ev);
     }
   }
 

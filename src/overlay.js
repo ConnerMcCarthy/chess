@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
-import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel } from './events.js';
+import { analyzeMove, boardFromFen, followsFrom, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel } from './events.js';
 import { Effects } from './effects.js';
+import { materialDiff } from './material.js';
 import { DEMO_GAMES } from './demo.js';
 import { BoardStreamAdapter } from './boardstream.js';
 
@@ -43,6 +44,7 @@ function save() {
 let orientation = cfg.flip ? 'black' : 'white';
 let myColor = null;      // 'white' | 'black' | null when watching someone else
 let prevFen = null;
+let recentFens = [];   // positions before prevFen, oldest first (for sacrifices)
 let gameEnded = false;
 let demoRunning = false;
 let feedMode = 'waiting for a game';  // shown in the setup panel only, never on stream
@@ -71,9 +73,11 @@ function handleLine(msg) {
 
   if (msg.fen) {
     const fen = msg.fen.includes(' ') ? msg.fen : null;  // stream sends full FENs; guard anyway
+    if (fen && prevFen && fen !== prevFen && !(msg.lm && followsFrom(prevFen, fen, msg.lm))) recentFens = [];   // a jump
     if (fen && prevFen && fen !== prevFen && msg.lm) {
-      const events = analyzeMove(prevFen, fen, msg.lm, Chess);
+      const events = analyzeMove(prevFen, fen, msg.lm, Chess, { earlier: recentFens });
       for (const ev of events) fx.play(ev);
+      recentFens = [...recentFens, prevFen].slice(-4);
       if (events.some((e) => e.type === 'checkmate' || e.type === 'stalemate')) gameEnded = true;
     }
     if (fen && positionOver(fen, Chess)) gameEnded = true;   // also dead draws, and games joined after the end
@@ -98,6 +102,13 @@ function handleLine(msg) {
     if (st === 'outoftime') {
       const flagged = winner ? (winner === 'w' ? 'b' : 'w') : (prevFen.split(' ')[1] || 'w');
       fx.play({ type: 'timeout', winner, square: kingSquare(prevFen, flagged), text: text === END_TEXT.outoftime ? 'TIME OUT!' : text, sub });
+      // No engine in the overlay: an UPSET when the flagged side was up at least 3 points of material.
+      const up = winner && materialDiff(boardFromFen(prevFen))[flagged].score;
+      if (up >= 3) { const fen = prevFen; setTimeout(() => fx.play({ type: 'upset', winner, square: kingSquare(fen, flagged), sub: `${flagged === 'w' ? 'WHITE' : 'BLACK'} WAS UP ${up}` }), 3600); }
+      return;
+    }
+    if (st === 'resign') {
+      fx.play({ type: 'resign', winner, text, square: winner ? kingSquare(prevFen, winner === 'w' ? 'b' : 'w') : null, sub });
       return;
     }
     fx.play({ type: st === 'draw' ? 'draw' : 'gameover', winner, text, ...(st === 'resign' && { sub }) });
@@ -131,7 +142,7 @@ async function readNdjson(res, onMsg) {
   }
 }
 
-function resetGame() { prevFen = null; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; movesSeen = 0; }
+function resetGame() { prevFen = null; recentFens = []; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; movesSeen = 0; }
 
 // Low-clock heartbeat from the last clock times, counted down for the side to move. In your own game it follows
 // your clock; when watching someone else (TV) it follows whoever is to move.
@@ -237,7 +248,7 @@ async function runDemo() {
   for (const g of DEMO_GAMES) {
     const chess = new Chess(g.fen);
     myColor = 'white'; orientation = cfg.flip ? 'black' : 'white';
-    prevFen = null; gameEnded = false;
+    prevFen = null; recentFens = []; gameEnded = false;
     handleLine({ fen: chess.fen(), wc: 60, bc: 60 });
     for (const [i, san] of g.moves.entries()) {
       await sleep(g.delay || 900);
@@ -348,7 +359,12 @@ addEventListener('keydown', (e) => {
       9: { type: 'fork', square: 'e7', targets: ['g8', 'c8'], color: 'w', piece: 'n' },
       0: { type: 'octopus', square: 'd6', targets: ['e8', 'b7', 'f7', 'b5'], color: 'w' },
       t: { type: 'timeout', winner: 'b', square: 'e1', sub: 'BLACK WINS' },
-      r: { type: 'gameover', winner: 'w', text: 'RESIGNED', sub: 'WHITE WINS' },
+      r: { type: 'resign', winner: 'w', square: 'e8', sub: 'WHITE WINS' },
+      u: { type: 'upset', winner: 'b', square: 'e1', sub: 'WHITE WAS +4.2' },
+      z: { type: 'zugzwang', color: 'w', square: 'e1', squares: ['d1', 'f1', 'd2', 'f2'], sub: 'WHITE MUST MOVE' },
+      s: { type: 'sacrifice', color: 'w', piece: 'b', square: 'h7', took: 'p', gained: 1, exchange: false },
+      o: { type: 'doubledRooks', color: 'w', squares: ['e2', 'e1'], line: 'file', lead: 'e2' },
+      f: { type: 'frozen', squares: ['b3', 'b4', 'c4', 'c5', 'd3', 'd4', 'e4', 'e5'], color: 'w' },
       p: { type: 'pin', square: 'b5', pinned: 'c6', behind: 'e8', color: 'w', absolute: true },
     };
     if (tests[k]) fx.play(tests[k]);

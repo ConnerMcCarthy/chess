@@ -117,3 +117,7 @@ function parseInfo(line, fen) {
   const v = Number(score[2]) * sign;
   return { depth, multiPv, pv, ...(score[1] === 'cp' ? { cp: v } : { mate: v }) };
 }
+
+// One engine for the whole page (it's big): the analysis board, and the quick checks in judge.js.
+let shared = null;
+export const sharedEngine = () => (shared ||= new Engine());

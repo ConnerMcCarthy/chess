@@ -6,7 +6,7 @@ import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen } from '../events.js';
 import { Chess960 } from '../chess960.js';
 import { Board } from './board.js';
-import { Engine } from './engine.js';
+import { sharedEngine } from './engine.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -35,7 +35,13 @@ export const PRESETS = [
   { name: 'Discovered check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4c5' },
   { name: 'Double check', fen: '4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1', move: 'e4f6' },
   { name: 'Time out', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'timeout', winner: 'b', square: 'e1', sub: 'BLACK WINS' } },
-  { name: 'Resign', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'gameover', winner: 'w', text: 'RESIGNED', sub: 'WHITE WINS' } },
+  { name: 'Resign', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'resign', winner: 'b', square: 'e1', sub: 'BLACK WINS' } },
+  { name: 'Upset on time', fen: '6k1/5ppp/8/8/8/8/1Q3PPP/6K1 w - - 0 1', effect: { type: 'upset', winner: 'b', square: 'g1', sub: 'WHITE WAS +9.4' } },
+  { name: 'Zugzwang', fen: '8/8/8/2Kp4/3Pk3/8/8/8 w - - 0 1', effect: { type: 'zugzwang', color: 'w', square: 'c5', squares: ['b4', 'b5', 'b6', 'c6', 'd6'], sub: 'WHITE MUST MOVE' } },
+  { name: 'Bishop sacrifice', fen: 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R2QK2R w KQ - 0 1', moves: ['d3h7', 'g8h7'] },
+  { name: 'Exchange sacrifice', fen: '6k1/5ppp/5n2/8/8/8/6PP/5RK1 w - - 0 1', moves: ['f1f6', 'g7f6'] },
+  { name: 'Rooks doubled', fen: '6k1/pp3ppp/8/8/8/8/PP2RPPP/R5K1 w - - 0 1', move: 'a1e1' },
+  { name: 'Frozen position', fen: '4k3/8/8/2p1p3/1pPpPp2/1P1P4/5P2/4K3 w - - 0 1', move: 'f2f3' },
   { name: 'Stalemate', fen: '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', move: 'f2f7' },
   { name: 'Checkmate', fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', move: 'd8h4' },
   { name: 'Smothered mate', fen: '6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1', move: 'g5f7' },
@@ -67,7 +73,7 @@ export class AnalysisView {
     this.root = root;
     this.fx = fx;
     this.api = api;
-    this.engine = new Engine();
+    this.engine = sharedEngine();
     this.engineOn = false;
     this.locked = '';
     this.lines = [];
@@ -155,7 +161,9 @@ export class AnalysisView {
       this.fx.play({ type: 'hill', square: kingTo, winner });
       return;
     }
-    for (const ev of analyzeMove(before, fen, uci, Chess)) this.fx.play(ev);
+    // The positions before `before` on this line (this.idx is already the new move's node).
+    const earlier = this.nodes.slice(Math.max(0, this.idx - 4), Math.max(0, this.idx - 1)).map((n) => n.fen);
+    for (const ev of analyzeMove(before, fen, uci, Chess, { earlier })) this.fx.play(ev);
   }
 
   go(i, effects = false) {
@@ -174,6 +182,7 @@ export class AnalysisView {
     this.save();
     this.render();
     if (p.effect) setTimeout(() => this.fx.play(p.effect), 450);   // not a move: e.g. a flag falling
+    else if (p.moves) p.moves.forEach((m, i) => setTimeout(() => this.play(m, i === p.moves.length - 1), 450 + i * 700));   // set-up moves, then the one that shows
     else setTimeout(() => this.play(p.move, true), 450);
   }
 

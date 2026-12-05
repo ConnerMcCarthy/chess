@@ -7,6 +7,7 @@ import { analyzeMove, boardFromFen, followsFrom, kingSquare, withoutCastling, lo
 import { Board } from './board.js';
 import { announce, materialHtml, moveLabel } from './live.js';
 import { HOST, readNdjson } from './lichess.js';
+import { upsetCheck, zugzwangCheck } from './judge.js';
 
 const HILL = ['d4', 'e4', 'd5', 'e5'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,6 +93,8 @@ export class WatchView {
     this.error = '';
     this.hillShown = false;
     this.guessed = false;        // ended on a guessed time out, before (or without) Lichess saying so
+    this.fens = [];              // the last few positions before this.fen, oldest first (for sacrifices)
+    this.zugShown = false;       // zugzwang shown this game (once is plenty)
     if (this.fx) this.fx.lowTime = 0;
   }
 
@@ -120,6 +123,8 @@ export class WatchView {
     this.endAbort?.abort();
     this.endAbort = null;
     clearInterval(this.tick);
+    clearTimeout(this.upsetTimer);
+    this.gameId = null;   // pending engine answers (zugzwang, upset) check this
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     if (this.fx) { this.fx.lowTime = 0; this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 }); }
   }
@@ -207,12 +212,42 @@ export class WatchView {
         this.fx.play({ type: 'hill', square: kingTo, winner: color });
         this.hillShown = true;
       } else {
-        const events = analyzeMove(prev, fen, lm, Chess);
+        const events = analyzeMove(prev, fen, lm, Chess, { earlier: this.fens });
         for (const ev of events) this.fx.play(ev);
         this.announceMove(prev, fen, lm, events);
+        if (turnKnown) this.checkZugzwang(fen);
       }
     }
+    // Remember the run of positions that followed on move by move; a jump starts it over.
+    this.fens = effects ? [...this.fens, prev].slice(-4) : [];
     this.render();
+  }
+
+  // Lichess TV only: ask the engine whether the side to move is in zugzwang; show it if the position is still up.
+  checkZugzwang(fen) {
+    if (!this.source.tv || this.zugShown || this.variant === 'kingOfTheHill' || this.over) return;
+    const id = this.gameId;
+    zugzwangCheck(fen).then((zug) => {
+      if (!zug || this.zugShown || this.fen !== fen || this.gameId !== id || this.status !== 'started' || !this.fx) return;
+      this.zugShown = true;
+      const turn = fen.split(' ')[1];
+      let squares = [];
+      try { squares = [...new Set(new Chess(withoutCastling(fen)).moves({ verbose: true }).map((m) => m.to))]; } catch { /* no squares then */ }
+      this.fx.play({ type: 'zugzwang', color: turn, square: kingSquare(fen, turn), squares, sub: `${turn === 'w' ? 'WHITE' : 'BLACK'} MUST MOVE` });
+    }).catch(() => {});
+  }
+
+  // After a time out: if the flagged side was clearly winning on the board, follow up with an UPSET.
+  checkUpset(flagged, winner) {
+    const fen = this.fen, id = this.gameId;
+    if (!fen || !fen.split(' ')[0] || this.variant === 'kingOfTheHill') return;
+    const at = performance.now();
+    upsetCheck(`${fen.split(' ')[0]} ${flagged} - - 0 1`, flagged).then((u) => {
+      if (!u || this.gameId !== id || this.fen !== fen || this.status !== 'outoftime' || !this.fx) return;
+      this.upsetTimer = setTimeout(() => {
+        if (this.gameId === id && this.status === 'outoftime') this.fx.play({ type: 'upset', winner, square: kingSquare(fen, flagged), sub: u.sub });
+      }, Math.max(0, 3600 - (performance.now() - at)));   // after the time-out banner has had its moment
+    }).catch(() => {});
   }
 
   get speed() {
@@ -255,8 +290,14 @@ export class WatchView {
     if (status === 'outoftime') {
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.turn()[0];
       this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged), sub });
+      if (w) this.checkUpset(flagged, w);
       const who = this.players[flagged === 'w' ? 'white' : 'black']?.name;
       announce({ events: [{ type: 'timeout' }], where: who ? `${who} flagged` : 'Flag fell', speed: this.speed, gameId: this.gameId });
+      return;
+    }
+    if (status === 'resign') {
+      const loser = w === 'w' ? 'b' : 'w';
+      this.fx.play({ type: 'resign', winner: w, square: w && this.fen ? kingSquare(this.fen, loser) : null, sub });
       return;
     }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';

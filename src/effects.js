@@ -1219,6 +1219,84 @@ export class Effects {
     ctx.restore();
   }
 
+  // Resign: a white flag goes up on the beaten king, waves a moment, then tips over onto the board (toward the
+  // middle, so the cloth lands face up on the board) and hits it.
+  flagFall(square, { life = 2.8, fallAt = 0.9, fallFor = 0.5, onLand } = {}) {
+    let age = 0, landed = false;
+    const dir = 'abcd'.includes(square[0]) ? 1 : -1;   // +1: falls to the right
+    this.add({
+      update: (dt) => {
+        age += dt;
+        if (!landed && age >= fallAt + fallFor) { landed = true; setTimeout(() => onLand?.(), 0); }
+        return age < life;
+      },
+      draw: (ctx, t) => {
+        const { x, y, s } = this.center(square);
+        const rise = Math.min(1, age / 0.3), fade = Math.min(1, (life - age) / 0.5);
+        const k = Math.max(0, Math.min(1, (age - fallAt) / fallFor));
+        const H = s * 1.6 * (0.55 + 0.45 * (1 - Math.pow(1 - rise, 3)));
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = fade;
+        ctx.translate(x - dir * s * 0.3, y + s * 0.42);
+        ctx.rotate(dir * k * k * Math.PI * 0.47);         // tips over, faster and faster
+        ctx.strokeStyle = '#5a4630'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(2, s * 0.06);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -H); ctx.stroke();
+        ctx.strokeStyle = '#d9c3a0'; ctx.lineWidth = Math.max(1, s * 0.02);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -H); ctx.stroke();
+        // the cloth (on the side away from the fall) goes limp as it falls
+        const fw = s * 0.85 * -dir, fh = s * 0.52, n = 12, amp = s * 0.07 * (1 - k * 0.8);
+        const wave = (u) => Math.sin(u * 5 - t * 6) * amp * u;
+        ctx.beginPath();
+        for (let i = 0; i <= n; i++) { const u = i / n; ctx.lineTo(u * fw, -H + wave(u)); }
+        for (let i = n; i >= 0; i--) { const u = i / n; ctx.lineTo(u * fw, -H + fh + wave(u)); }
+        ctx.closePath();
+        ctx.fillStyle = '#f5f7fb'; ctx.fill();
+        ctx.strokeStyle = '#6f7d90'; ctx.lineWidth = Math.max(1, s * 0.025); ctx.stroke();
+        ctx.fillStyle = '#d9c3a0';
+        ctx.beginPath(); ctx.arc(0, -H, s * 0.06, 0, Math.PI * 2); ctx.fill();
+      },
+    });
+  }
+
+  // A piece's ghost floating up off its square (a sacrifice).
+  ghost(square, color, type, { life = 1.9, delay = 0.1 } = {}) {
+    let age = -delay;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx, t) => {
+        if (age < 0) return;
+        const img = pieceImage(color, type);
+        if (!img) return;
+        const { x, y, s } = this.center(square);
+        const k = age / life, sc = 1 + 0.3 * k, sway = Math.sin(t * 5) * s * 0.07 * k;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.8 * (1 - k) * Math.min(1, age / 0.15);
+        ctx.drawImage(img, x - (s * sc) / 2 + sway, y - k * s * 1.7 - (s * sc) / 2, s * sc, s * sc);
+      },
+    });
+  }
+
+  // A flickering lightning bolt from above the board down onto a square.
+  bolt(square, { color = '#fff3a0', life = 0.75, delay = 0 } = {}) {
+    let age = -delay, pts = null, step = -1;
+    this.add({
+      update: (dt) => { age += dt; return age < life; },
+      draw: (ctx) => {
+        if (age < 0) return;
+        const { x, y, s } = this.center(square), top = this.getBoard().y - s * 0.6;
+        const now = Math.floor(age / 0.06);
+        if (now !== step) {
+          step = now;
+          pts = Array.from({ length: 10 }, (_, i) => [x + (i && i < 9 ? (Math.random() - 0.5) * s * 0.9 : 0), top + ((y - top) * i) / 9]);
+        }
+        ctx.strokeStyle = color; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+        glowStroke(ctx, Math.max(2, s * 0.05), 1 - age / life);
+      },
+    });
+  }
+
   // ---------- chess events ----------
 
   play(ev) {
@@ -1523,6 +1601,94 @@ export class Effects {
             this.banner(ev.text || 'TIME OUT!', ev.winner ? win.main : '#ffb347', 3, { sub: ev.sub });
           },
         });
+        break;
+      }
+      case 'resign': {
+        // The beaten side's white flag falls; the banner lands with it.
+        const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
+        const land = () => {
+          if (ev.square) {
+            const k = this.center(ev.square);
+            const side = 'abcd'.includes(ev.square[0]) ? 1 : -1;
+            this.burst(k.x + side * k.s * 0.9, k.y + k.s * 0.4, { count: 30, speed: 200, colors: ['#ffffff', '#d9c3a0', '#c9d3e2'], gravity: 400, life: 0.7, size: 3, angle: -Math.PI / 2, spread: Math.PI });
+            this.ring(k.x, k.y, { color: '#ffffff', maxR: k.s * 1.1, life: 0.6, width: 5 });
+          }
+          this.shake = Math.max(this.shake, 0.25);
+          this.edgeGlow(win.glow, 2, 0.9);
+          this.banner(ev.text || 'RESIGNED', win.main, 3, { sub: ev.sub });
+        };
+        if (ev.square) this.flagFall(ev.square, { onLand: land }); else land();
+        break;
+      }
+      case 'doubledRooks': {
+        // The two rooks link up, and the battery fires down the file (or along the seventh).
+        const [a, b] = ev.squares;
+        const FILES = 'abcdefgh';
+        const other = a === ev.lead ? b : a;
+        const end = ev.line === 'file' ? ev.lead[0] + (ev.color === 'w' ? '8' : '1') : (FILES.indexOf(ev.lead[0]) > FILES.indexOf(other[0]) ? 'h' : 'a') + ev.lead[1];
+        this.laser(a, b, { color: pal.alt, life: 1.4, width: 0.12 });
+        if (end !== ev.lead) this.laser(ev.lead, end, { color: pal.main, life: 1.6, delay: 0.25, width: 0.1 });
+        for (const sq of ev.squares) {
+          const c = this.center(sq);
+          this.ring(c.x, c.y, { color: pal.main, maxR: c.s * 0.8, life: 0.7, width: 6 });
+          this.burst(c.x, c.y, { count: 20, speed: 160, colors: [pal.main, pal.alt, '#ffffff'], gravity: -60, life: 0.8 });
+        }
+        this.edgeGlow(pal.glow, 1, 0.5);
+        this.banner(ev.line === 'file' ? 'ROOKS DOUBLED!' : 'PIGS ON THE 7TH!', pal.main, 2);
+        break;
+      }
+      case 'frozen': {
+        // Every pawn is stuck: each one ices over, in a wave.
+        const ice = '#bfe8ff';
+        this.freeze({ life: 3 });
+        (ev.squares || []).forEach((sq, i) => this.iceBlock(sq, { delay: 0.25 + i * 0.07, life: 2.8 }));
+        this.edgeGlow('rgba(150, 215, 255, ', 2.4, 0.8);
+        this.banner('FROZEN POSITION!', ice, 2.8);
+        break;
+      }
+      case 'sacrifice': {
+        // The piece given up drifts away as a ghost, in a flare of embers.
+        const col = '#ff9a3c', c = this.center(ev.square);
+        const NAME = { n: 'KNIGHT', b: 'BISHOP', r: 'ROOK' };
+        this.ghost(ev.square, ev.color, ev.piece);
+        this.rays(ev.square, { color: 'rgba(255, 154, 60, ', life: 2.2, count: 10 });
+        this.ring(c.x, c.y, { color: col, maxR: c.s * 1.3, life: 0.8, width: 7 });
+        this.burst(c.x, c.y, { count: 50, speed: 240, colors: [col, '#ffd36b', '#ffffff'], gravity: -160, life: 1.4, size: 4 });
+        this.edgeGlow('rgba(255, 140, 50, ', 1.6, 0.8);
+        this.shake = Math.max(this.shake, 0.25);
+        const sub = ev.exchange ? `ROOK FOR A ${NAME[ev.took]}` : `${NAME[ev.piece]} FOR ${ev.gained === 1 ? 'A PAWN' : `${ev.gained} PAWNS`}`;
+        this.banner(ev.exchange ? 'EXCHANGE SAC!' : 'SACRIFICE!', col, 2.6, { sub });
+        break;
+      }
+      case 'upset': {
+        // Winning on the board, lost on the clock: lightning strikes the flagged king.
+        const col = '#ff5ad1', win = PALETTE[ev.winner] || PALETTE.w;
+        if (ev.square) {
+          this.bolt(ev.square);
+          this.bolt(ev.square, { delay: 0.3, life: 0.5 });
+          const k = this.center(ev.square);
+          setTimeout(() => {
+            this.squareFlash(ev.square, 'rgba(255, 90, 209, ', 1);
+            for (let i = 0; i < 3; i++) this.ring(k.x, k.y, { color: i % 2 ? '#ffffff' : col, maxR: k.s * (1 + i * 0.4), life: 0.8, width: 7, delay: i * 0.12 });
+            this.burst(k.x, k.y, { count: 70, speed: 380, colors: [col, win.main, '#ffffff'], gravity: 300, life: 1.2, size: 4 });
+          }, 120);
+        }
+        this.shake = Math.max(this.shake, 0.55);
+        this.edgeGlow('rgba(255, 90, 209, ', 2.2, 1);
+        this.banner('UPSET!', col, 3.2, { sub: ev.sub });
+        break;
+      }
+      case 'zugzwang': {
+        // Any move makes it worse: every square the side to move could go to is crossed out, and its king is caged.
+        const col = '#b48cff';
+        (ev.squares || []).slice(0, 18).forEach((sq, i) => this.cross(sq, '#ff4d6a', { delay: 0.15 + i * 0.05, life: 1.7 }));
+        if (ev.square) {
+          const k = this.center(ev.square);
+          for (let i = 0; i < 3; i++) this.ring(k.x, k.y, { color: col, maxR: k.s * 1.2, life: 0.9, width: 6, delay: i * 0.3 });
+          this.cage(ev.square, col, { delay: 0.5, life: 2.4 });
+        }
+        this.edgeGlow('rgba(180, 140, 255, ', 2.6, 0.9);
+        this.banner('ZUGZWANG!', col, 3, { sub: ev.sub });
         break;
       }
       case 'gameover': {
