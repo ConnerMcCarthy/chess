@@ -25,8 +25,40 @@ export const isWhite = (p) => p === p.toUpperCase();
 
 // prevFen: position before the move; fen: position after; lm: UCI move like "e2e4" or "e7e8q".
 // Chess: the chess.js class (injected so this module has no CDN dependency).
+// Is `fen` exactly `prevFen` with the move `lm` (uci) played? Live feeds can jump: Lichess TV switching to a game
+// already in progress sends a position several moves on, and comparing the two would invent tactics nobody saw.
+// Handles castling (e1g1, or 960-style king-takes-own-rook), en passant and promotion.
+export function followsFrom(prevFen, fen, lm) {
+  if (!prevFen || !fen || !lm) return false;
+  const b = boardFromFen(prevFen), after = boardFromFen(fen);
+  const from = lm.slice(0, 2), to = lm.slice(2, 4), p = b[from];
+  if (!p) return false;
+  const white = isWhite(p), kind = p.toLowerCase(), target = b[to], rank = from[1];
+  const fileDiff = FILES.indexOf(to[0]) - FILES.indexOf(from[0]);
+  if (kind === 'k' && target && target.toLowerCase() === 'r' && isWhite(target) === white) {
+    const kingside = fileDiff > 0;   // 960 castling: the king "takes" its own rook
+    delete b[from]; delete b[to];
+    b[(kingside ? 'g' : 'c') + rank] = p; b[(kingside ? 'f' : 'd') + rank] = target;
+  } else if (kind === 'k' && Math.abs(fileDiff) >= 2) {
+    // Castling to g/c: the rook is the king's own, furthest out on that side (the corner in standard chess).
+    const kingside = fileDiff > 0, fi = FILES.indexOf(from[0]);
+    const side = [...FILES].filter((f, i) => (kingside ? i > fi : i < fi)).map((f) => f + rank);
+    const rookFrom = (kingside ? side.reverse() : side).find((sq) => b[sq] && b[sq].toLowerCase() === 'r' && isWhite(b[sq]) === white);
+    delete b[from];
+    if (rookFrom) { const rook = b[rookFrom]; delete b[rookFrom]; b[(kingside ? 'f' : 'd') + rank] = rook; }
+    b[to] = p;
+  } else {
+    if (kind === 'p' && fileDiff !== 0 && !target) delete b[to[0] + from[1]];   // en passant
+    delete b[from];
+    b[to] = lm[4] ? (white ? lm[4].toUpperCase() : lm[4].toLowerCase()) : p;
+  }
+  for (const f of FILES) for (let r = 1; r <= 8; r++) if ((b[f + r] || null) !== (after[f + r] || null)) return false;
+  return true;
+}
+
 export function analyzeMove(prevFen, fen, lm, Chess) {
   if (!lm || !prevFen) return [];
+  if (!followsFrom(prevFen, fen, lm)) return [];   // not one move on from what was shown: nothing happened live
   const from = lm.slice(0, 2);
   const to = lm.slice(2, 4);
   const before = boardFromFen(prevFen);

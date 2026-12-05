@@ -132,3 +132,21 @@ test('positionOver without a known turn: only checkmate counts', async () => {
   assert.equal(positionOver('7k/5Q2/6K1/8/8/8/8/8', Chess, { turnKnown: false }), false);                              // stalemate: unsure
   assert.equal(positionOver('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', Chess, { turnKnown: false }), false);
 });
+
+test('followsFrom: only a position one move on counts (a TV jump does not)', async () => {
+  const { followsFrom, analyzeMove } = await import('../src/events.js');
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  assert.equal(followsFrom(start, e4, 'e2e4'), true);
+  assert.equal(followsFrom(start, e4, 'd2d4'), false);
+  // several moves later, reported with only the last move: a jump
+  const later = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+  assert.equal(followsFrom(start, later, 'b8c6'), false);
+  assert.deepEqual(analyzeMove(start, later, 'b8c6', Chess), []);
+  // castling, both notations; en passant; promotion
+  assert.equal(followsFrom('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1', 'e1g1'), true);
+  assert.equal(followsFrom('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1', 'e1h1'), true);
+  assert.equal(followsFrom('4k3/8/8/8/8/8/8/1K4R1 w - - 0 1', '4k3/8/8/8/8/8/8/5RK1 b - - 1 1', 'b1g1'), true);   // 960: rook on g1
+  assert.equal(followsFrom('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1', 'e5d6'), true);
+  assert.equal(followsFrom('8/P5k1/8/8/8/8/6K1/8 w - - 0 1', 'N7/6k1/8/8/8/8/6K1/8 b - - 0 1', 'a7a8n'), true);
+});

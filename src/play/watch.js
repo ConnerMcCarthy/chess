@@ -3,7 +3,7 @@
 //   tv:<channel>  /api/tv/{channel}/feed  live; follows the channel to its next game automatically
 //   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
 import { Chess } from 'chess.js';
-import { analyzeMove, boardFromFen, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
+import { analyzeMove, boardFromFen, followsFrom, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
 import { Board } from './board.js';
 import { announce, materialHtml, moveLabel } from './live.js';
 import { HOST, readNdjson } from './lichess.js';
@@ -186,7 +186,8 @@ export class WatchView {
     // A move after a guessed time out: the guess was wrong (just lag), so the game is back on.
     if (this.guessed && d.lm && d.fen !== this.fen) { this.guessed = false; this.status = 'started'; this.winner = null; }
     if (typeof d.wc === 'number') this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
-    const effects = !!this.fen && !!d.lm && d.fen !== this.fen;
+    // Effects only for a move played on the board as shown (not a jump to a later position, e.g. a TV switch).
+    const effects = !!this.fen && !!d.lm && d.fen !== this.fen && followsFrom(this.fen, d.fen.includes(' ') ? d.fen : `${d.fen} w`, d.lm);
     this.setPosition(d.fen, d.lm, effects);
   }
 
@@ -224,7 +225,9 @@ export class WatchView {
     const mover = boardFromFen(prev)[lm.slice(0, 2)];
     const color = mover && mover === mover.toUpperCase() ? 'w' : 'b';
     let san = lm;
-    try { san = new Chess(withoutCastling(prev).split(' ').length > 2 ? withoutCastling(prev) : `${prev.split(' ')[0]} ${color} - - 0 1`).move({ from: lm.slice(0, 2), to: lm.slice(2, 4), promotion: lm[4] }).san; } catch { /* keep uci */ }
+    const castle = events.find((e) => e.type === 'castle');
+    if (castle) san = castle.kingTo[0] === 'g' ? 'O-O' : 'O-O-O';   // chess.js can't replay it without castling rights
+    else try { san = new Chess(withoutCastling(prev).split(' ').length > 2 ? withoutCastling(prev) : `${prev.split(' ')[0]} ${color} - - 0 1`).move({ from: lm.slice(0, 2), to: lm.slice(2, 4), promotion: lm[4] }).san; } catch { /* keep uci */ }
     const full = Number(prev.split(' ')[5]);
     const label = full ? moveLabel((full - 1) * 2 + (color === 'w' ? 1 : 2), san) : san;
     const name = this.players[color === 'w' ? 'white' : 'black']?.name;
