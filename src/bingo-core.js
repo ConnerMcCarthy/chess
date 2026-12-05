@@ -37,6 +37,7 @@ export function squaresFor(events) {
       case 'discovered': if (e.king) ids.add('kingsDiscovery'); break;
       case 'uncastled': ids.add('castlingLost'); break;
       case 'stalemate': ids.add('stalemate'); break;
+      case 'timeout': ids.add('timeout'); break;   // not a move event: sent when a flag falls
       case 'promotion': if (e.piece && e.piece !== 'q') ids.add('underpromotion'); break;
       case 'checkmate':
         if (e.kind === 'smothered') ids.add('smothered');

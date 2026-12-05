@@ -25,6 +25,8 @@ nav a { color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); }
 .sound-menu { position: relative; }
 .stream-menu { margin-left: auto; }
+.stream-menu[hidden] { display: none; }
+.stream-menu[hidden] + .sound-menu { margin-left: auto; }
 .stream-panel { width: 300px; }
 .stream-panel input[readonly] { width: 100%; font-size: 12px; }
 .stream-panel .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
@@ -123,6 +125,13 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
   /* the board screens (play, watch, analysis) fit the window: never a page scrollbar */
   html:has(.game), html:has(.game) body { overflow: hidden; }
+  /* Tactic Bingo on: a third column right of the sidebar, as big as the room allows; the board gives up a little
+     width only on narrow windows. */
+  .game.with-bingo { --bingo: clamp(320px, min(34vw, calc(100vw - 428px - (100vh - 100px) / 1.27)), 680px);
+    --board: min(calc(100vw - 400px - var(--bingo) - 28px), calc((100vh - 100px) / 1.27));
+    grid-template-columns: var(--board) 320px var(--bingo); }
+  .game.with-bingo .side { left: 0; }
+  .game.with-bingo .bingo-dock { max-height: calc(100vh - 100px); }
   .game, .home { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
   .side { align-self: stretch; grid-template-rows: auto auto 1fr;
     /* Push only the sidebar right (200px gap in total) without moving the board.
@@ -227,3 +236,15 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .stream-panel details.tally td, .stream-panel details.tally th { text-align: left; padding: 2px 4px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-weight: 400; }
 .stream-panel details.tally th { color: var(--muted); font-size: 12px; }
 .stream-panel .tier.common { color: #7be08a; } .stream-panel .tier.medium { color: #ffd36b; } .stream-panel .tier.rare { color: #ff8a9a; }
+
+/* ---------- Tactic Bingo dock ---------- */
+.bingo-dock { width: 100%; aspect-ratio: 600 / 680; align-self: start; min-width: 0; }
+.bingo-dock iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: normal; }
+.bingo-toggle { justify-self: start; }
+
+/* ---------- material difference next to the names ---------- */
+.who .mat { display: inline-flex; align-items: center; align-self: center; gap: 0.25em; flex-shrink: 0; }
+.who .mat-group { display: inline-flex; }
+.who .mat img { width: 1.05em; height: 1.05em; filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35)); }
+.who .mat-group img + img { margin-left: -0.55em; }
+.who .mat b { color: #b6c2d2; font-weight: 700; font-size: 0.9em; margin-left: 0.15em; }

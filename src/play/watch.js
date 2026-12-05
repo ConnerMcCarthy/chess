@@ -5,6 +5,7 @@
 import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
 import { Board } from './board.js';
+import { announce, materialHtml, moveLabel } from './live.js';
 import { HOST, readNdjson } from './lichess.js';
 
 const HILL = ['d4', 'e4', 'd5', 'e5'];
@@ -205,10 +206,29 @@ export class WatchView {
         this.fx.play({ type: 'hill', square: kingTo, winner: color });
         this.hillShown = true;
       } else {
-        for (const ev of analyzeMove(prev, fen, lm, Chess)) this.fx.play(ev);
+        const events = analyzeMove(prev, fen, lm, Chess);
+        for (const ev of events) this.fx.play(ev);
+        this.announceMove(prev, fen, lm, events);
       }
     }
     this.render();
+  }
+
+  get speed() {
+    const tvSpeed = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', ultraBullet: 'ultraBullet' }[this.source.tv];
+    return this.tc ? speedOf(this.tc.limit, this.tc.increment) : tvSpeed;
+  }
+
+  // Tell Tactic Bingo (and the counts) about a live move: "23. Nd5 · name" when the FEN has a move number.
+  announceMove(prev, fen, lm, events) {
+    const mover = boardFromFen(prev)[lm.slice(0, 2)];
+    const color = mover && mover === mover.toUpperCase() ? 'w' : 'b';
+    let san = lm;
+    try { san = new Chess(withoutCastling(prev).split(' ').length > 2 ? withoutCastling(prev) : `${prev.split(' ')[0]} ${color} - - 0 1`).move({ from: lm.slice(0, 2), to: lm.slice(2, 4), promotion: lm[4] }).san; } catch { /* keep uci */ }
+    const full = Number(prev.split(' ')[5]);
+    const label = full ? moveLabel((full - 1) * 2 + (color === 'w' ? 1 : 2), san) : san;
+    const name = this.players[color === 'w' ? 'white' : 'black']?.name;
+    announce({ events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId });
   }
 
   ended(status, winner) {
@@ -232,6 +252,8 @@ export class WatchView {
     if (status === 'outoftime') {
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.turn()[0];
       this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged), sub });
+      const who = this.players[flagged === 'w' ? 'white' : 'black']?.name;
+      announce({ events: [{ type: 'timeout' }], where: who ? `${who} flagged` : 'Flag fell', speed: this.speed, gameId: this.gameId });
       return;
     }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
@@ -265,7 +287,7 @@ export class WatchView {
     const p = this.players[color] || {};
     const title = p.title ? `<span class="title">${esc(p.title)}</span> ` : '';
     const rating = p.rating ? `<span class="rating">${p.rating}</span>` : '';
-    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(p.name || '…')}</span>${rating}</div><div class="clock" data-color="${color}">–</div>`;
+    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(p.name || '…')}</span>${rating}${materialHtml(this.fen, color)}</div><div class="clock" data-color="${color}">–</div>`;
   }
 
   // Lichess doesn't always tell TV viewers that a flag fell. If the player to move has been at 0:00 for a second
@@ -282,8 +304,7 @@ export class WatchView {
 
   renderClocks() {
     this.guessTimeout();
-    const tvSpeed = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', ultraBullet: 'ultraBullet' }[this.source.tv];
-    const speed = this.tc ? speedOf(this.tc.limit, this.tc.increment) : tvSpeed;
+    const speed = this.speed;
     const low = lowClockMs(speed);
     for (const el of this.root.querySelectorAll('.clock')) {
       const c = el.dataset.color, ms = this.clockMs(c);

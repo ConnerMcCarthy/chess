@@ -13,6 +13,7 @@ tabs.addEventListener('message', (e) => {
   for (const v of views) if (v.id === m.id && v.abort && !v.elsewhere) v.stepAside();
 });
 import { Board } from './board.js';
+import { announce, materialHtml, moveLabel } from './live.js';
 
 const END_TEXT = {
   mate: 'Checkmate', resign: 'Resignation', stalemate: 'Stalemate', timeout: 'Opponent left', draw: 'Draw',
@@ -222,7 +223,11 @@ export class GameView {
         this.fx.play({ type: 'move', from: m.from, to: m.to, color: m.color, piece: 'k' });
         this.fx.play({ type: 'hill', square: m.to, winner: m.color });
       } else {
-        for (const ev of analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess)) this.fx.play(ev);
+        const events = analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess);
+        for (const ev of events) this.fx.play(ev);
+        const who = this.full?.[m.color === 'w' ? 'white' : 'black'];
+        const name = who?.aiLevel ? `AI level ${who.aiLevel}` : who?.name || '';
+        announce({ events, where: moveLabel(this.moves.length, m.san) + (name ? ` · ${name}` : ''), speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
       }
     }
     return true;
@@ -303,6 +308,8 @@ export class GameView {
       // The flagged side: the loser, or (a draw on time against bare material) whoever was to move.
       const flagged = w ? (w === 'w' ? 'b' : 'w') : this.chess.turn();
       this.fx.play({ type: 'timeout', winner: w, square: kingSquare(this.chess.fen(), flagged), text: text === BANNER.outoftime ? 'TIME OUT!' : text, sub });
+      const who = this.full?.[flagged === 'w' ? 'white' : 'black'];
+      announce({ events: [{ type: 'timeout' }], where: who?.name ? `${who.name} flagged` : 'Flag fell', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
       return;
     }
     this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }) });
@@ -454,7 +461,14 @@ export class GameView {
     const name = p.aiLevel ? `Lichess AI · level ${p.aiLevel}` : p.name || p.id || '…';
     const title = p.title ? `<span class="title">${esc(p.title)}</span> ` : '';
     const rating = p.rating ? `<span class="rating">${p.rating}${p.provisional ? '?' : ''}</span>` : '';
-    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(name)}</span>${rating}</div><div class="clock" data-color="${color}">–</div>`;
+    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(name)}</span>${rating}${materialHtml(this.shownFen(), color)}</div><div class="clock" data-color="${color}">–</div>`;
+  }
+
+  // The position on the board right now: a highlight, a replayed move, or the live game.
+  shownFen() {
+    const h = this.hl && this.highlights[this.hl.i];
+    if (h) return h.fen;
+    try { return this.view !== null ? this.positionAt(this.view).fen() : this.chess.fen(); } catch { return null; }
   }
 
   renderPlayers() {

@@ -6,7 +6,9 @@ import { analyzeMove, boardFromFen } from './events.js';
 import { SQUARES, SQUARE_BY_ID, LINES, squaresFor, lineState, dealCard } from './bingo-core.js';
 
 const LICHESS = 'https://lichess.org';
-const STORE = 'chess-bingo-v1';
+const params0 = new URLSearchParams(location.hash.slice(1));
+const embed = params0.get('embed') === '1';   // inside the play site's sidebar: fed by the site, its own card
+const STORE = embed ? 'chess-bingo-site-v1' : 'chess-bingo-v1';
 const STALE_MS = 10 * 60 * 60 * 1000;   // no new mark for 10 hours: a new night, a new card
 
 const params = new URLSearchParams(location.search);
@@ -194,25 +196,6 @@ async function ndjson(url, signal, onMsg) {
 
 function setLive(on, text) { live.classList.toggle('on', on); live.querySelector('span').textContent = text; }
 
-// ---------- recording counts (key mode only): every sighting, per game speed, kept by the status relay ----------
-const KEY = params.get('key');
-const pending = new Map();   // speed -> { add: { id: n }, games, moves }
-function record(speed, { ids = [], games = 0, moves = 0 }) {
-  if (!KEY || demo) return;
-  const p = pending.get(speed) || { add: {}, games: 0, moves: 0 };
-  for (const id of ids) p.add[id] = (p.add[id] || 0) + 1;
-  p.games += games; p.moves += moves;
-  pending.set(speed, p);
-}
-function flushRecord() {
-  for (const [speed, p] of pending) {
-    pending.delete(speed);
-    fetch(`/status/api/${encodeURIComponent(KEY)}/tally`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ speed, ...p }), keepalive: true })
-      .catch(() => { /* lost: only counts */ });
-  }
-}
-setInterval(flushRecord, 20000);
-addEventListener('pagehide', flushRecord);
 
 let following = null, followAbort = null;
 // Stream one game's moves from Lichess and mark the card. Only moves seen live count (joining mid-game or
@@ -244,7 +227,6 @@ function follow(id) {
       try {
         const ids = squaresFor(analyzeMove(fen, m.fen, m.lm, Chess));
         mark(ids, where);
-        record(speed, { ids, moves: 1 });
       } catch (e) { console.warn(e); }
       ply++; moves++;
     }
@@ -254,13 +236,11 @@ function follow(id) {
       if (st === 'outoftime' && moves > 0) {
         const loser = m.winner === 'white' ? 'b' : m.winner === 'black' ? 'w' : null;
         mark(['timeout'], loser && names[loser] ? `${names[loser]} flagged` : 'Flag fell');
-        record(speed, { ids: ['timeout'] });
       }
       setLive(false, 'Game over');
     }
   }).catch((e) => { if (e.name !== 'AbortError') console.warn('game stream', e); })
     .finally(() => {
-      if (moves > 0) { record(speed, { games: 1 }); flushRecord(); }   // a game we watched being played (or part of)
       if (followAbort === ctl) { following = null; if (!ended) setLive(false, 'Waiting'); }
     });
 }
@@ -286,6 +266,19 @@ if (demo) {
     n++;
     mark([pick], `${10 + n}. Nd5 · ${names[n % names.length]}`);
   }, 2600);
+} else if (embed) {
+  // The play site posts each live move's events; New card (Stream menu) changes chess-bingo-id in localStorage.
+  document.body.classList.add('embed');
+  setLive(false, 'On');
+  const siteCard = () => localStorage.getItem('chess-bingo-id');
+  const checkReset = () => { const id = siteCard(); if (id && id !== state.resetId) { if (state.resetId) resetCard(id); else { state.resetId = id; save(); } } };
+  checkReset();
+  addEventListener('storage', (e) => { if (e.key === 'chess-bingo-id') checkReset(); });
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.data?.type !== 'bingo') return;
+    if (e.data.live != null) setLive(!!e.data.live, e.data.live ? 'Live' : 'Waiting');
+    if (Array.isArray(e.data.events)) mark(squaresFor(e.data.events), String(e.data.where || ''));
+  });
 } else if (params.get('tv')) {
   followTv(params.get('tv'));
 } else if (params.get('game')) {

@@ -8,7 +8,8 @@ import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
-import { SQUARES } from '../bingo-core.js';
+import { SQUARES, squaresFor } from '../bingo-core.js';
+import { makeRecorder } from '../tally.js';
 
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
@@ -45,6 +46,13 @@ soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-
 
 // ---------- status overlay ("what I'm doing") ----------
 const streamBtn = $('#stream-toggle'), streamPanel = $('#stream-panel');
+// The Stream menu (status overlay, bingo link, tactic counts) is only for the channel's own Lichess account.
+const STREAMER = 'majormute';
+const canStream = () => me?.id === STREAMER;
+function showStreamMenu() {
+  streamBtn.closest('.stream-menu').hidden = !canStream();
+  if (!canStream()) streamPanel.hidden = true;
+}
 const streamOpts = JSON.parse(localStorage.getItem('chess-status-opts') || '{}');
 function streamUrl() {
   const extra = [streamOpts.align && streamOpts.align !== 'center' ? `align=${streamOpts.align}` : '', streamOpts.vs ? 'vs=1' : ''].filter(Boolean);
@@ -58,7 +66,7 @@ async function loadTally() {
     const t = await (await fetch(`/status/api/${encodeURIComponent(statusKey())}/tally`)).json();
     const speeds = Object.entries(t.speeds || {});
     const games = speeds.reduce((n, [, s]) => n + s.games, 0), moves = speeds.reduce((n, [, s]) => n + s.moves, 0);
-    if (!games && !moves) { box.textContent = 'Nothing yet: counts start when the bingo overlay is open in OBS.'; return; }
+    if (!games && !moves) { box.textContent = 'Nothing yet: counted from the games you play or watch here while the Stream link is on.'; return; }
     const total = (id) => speeds.reduce((n, [, s]) => n + (s.tactics[id] || 0), 0);
     const rows = [...SQUARES].sort((a, b) => total(b.id) - total(a.id)).map((sq) => {
       const n = total(sq.id);
@@ -162,7 +170,7 @@ function activity() {
   if (seekInfo) return { state: 'seeking', variant: variantText(seekInfo.variant), tc: tcText(seekInfo.time * 60, seekInfo.increment) };
   return { state: 'idle' };
 }
-function tickStatus() { if (statusKey()) reportStatus(currentStatus()); }
+function tickStatus() { if (statusKey() && canStream()) reportStatus(currentStatus()); }
 setInterval(tickStatus, 1000);
 addEventListener('hashchange', () => setTimeout(tickStatus, 50));
 
@@ -209,6 +217,7 @@ async function start() {
     }
   }
   renderHeader();
+  showStreamMenu();
   if (api) watchEvents();
   addEventListener('hashchange', route);
   route();
@@ -234,6 +243,7 @@ function route() {
     game?.close(); game = null;   // a running search carries on: watch TV while you wait for an opponent
     if (!watch) watch = new WatchView(app, { onExit: goHome, seekHtml: watchSeekHtml });
     watch.open(tv ? { tv: tv[1] } : { game: one[1], user: one[2] }, fx);
+    attachBingo();
     return;
   }
   watch?.close(); watch = null;
@@ -242,6 +252,7 @@ function route() {
     stopSeek();
     if (!game) game = new GameView(app, { api, me, fx, onExit: goHome, onRematch: rematch });
     game.open(play[1]);
+    attachBingo();
   } else {
     game?.close();
     game = null;
@@ -249,6 +260,50 @@ function route() {
   }
 }
 const inView = () => game || watch || analysis;
+
+// ---------- Tactic Bingo beside the board (game and watch screens) ----------
+// The card lives in an iframe of the bingo overlay in embed mode, as a third column right of the sidebar. The
+// toggle sits at the bottom of the sidebar; on/off is remembered. Moving the iframe reloads it, which is fine:
+// its card is kept in localStorage.
+const bingoOn = () => localStorage.getItem('chess-bingo-dock') === '1';
+let bingoFrame = null;
+function attachBingo() {
+  const grid = app.querySelector('.game:not(.analysis)');
+  if (!grid) return;
+  const side = grid.querySelector('.side');
+  let btn = side?.querySelector('.bingo-toggle');
+  if (side && !btn) {
+    btn = document.createElement('button');
+    btn.className = 'bingo-toggle ghost';
+    btn.addEventListener('click', () => { localStorage.setItem('chess-bingo-dock', bingoOn() ? '0' : '1'); attachBingo(); });
+    side.append(btn);
+  }
+  if (btn) btn.textContent = bingoOn() ? '🎯 Hide Tactic Bingo' : '🎯 Tactic Bingo';
+  grid.classList.toggle('with-bingo', bingoOn());
+  let dock = grid.querySelector('.bingo-dock');
+  if (bingoOn() && !dock) {
+    dock = document.createElement('div');
+    dock.className = 'bingo-dock';
+    bingoFrame = document.createElement('iframe');
+    bingoFrame.title = 'Tactic Bingo';
+    bingoFrame.src = '/overlay/bingo/#embed=1';
+    dock.append(bingoFrame);
+    grid.append(dock);
+  } else if (!bingoOn() && dock) { dock.remove(); bingoFrame = null; }
+}
+
+// Live moves (see live.js): mark the bingo card, and count tactics for tuning the card's tiers (Stream link on,
+// real games only: not the test game).
+const recorder = makeRecorder(() => (canStream() ? statusKey() : null));
+let countedGame = null;
+addEventListener('chess-live', (e) => {
+  const { events, where, speed, gameId, demo } = e.detail;
+  bingoFrame?.contentWindow?.postMessage({ type: 'bingo', events, where, live: true }, location.origin);
+  if (demo) return;
+  const isMove = !(events.length === 1 && events[0].type === 'timeout');
+  if (isMove && gameId && gameId !== countedGame) { countedGame = gameId; recorder.record(speed, { games: 1 }); }
+  recorder.record(speed, { ids: squaresFor(events), moves: isMove ? 1 : 0 });
+});
 
 // Test game (Test game button on the analysis board): a scripted rated 10+5 game on the real game screen.
 // Each run, and each Rematch, plays the next of TEST_GAMES.
@@ -263,6 +318,7 @@ function startTestGame() {
     onRematch: async () => startTestGame(),
   });
   game.open('test');
+  attachBingo();
 }
 const goHome = () => { location.hash = ''; };
 

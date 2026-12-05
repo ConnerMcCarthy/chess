@@ -41,3 +41,14 @@ test('bingo: a dealt card keeps rare squares off the diagonals and leaves winnab
     assert.ok(LINES.filter((l) => l.every((i) => SQUARE_BY_ID[card[i]].tier !== 'rare')).length >= 2);
   }
 });
+
+test('material difference: trades cancel, leads add up', async () => {
+  const { materialDiff } = await import('../src/material.js');
+  const { boardFromFen } = await import('../src/events.js');
+  const m = (fen) => materialDiff(boardFromFen(fen));
+  assert.deepEqual(m('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), { w: { pieces: [], score: 0 }, b: { pieces: [], score: 0 } });
+  assert.deepEqual(m('rnbqkbnr/ppp1pppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), { w: { pieces: ['p'], score: 1 }, b: { pieces: [], score: 0 } });   // pawn up
+  // White's c1 bishop for Black's b8 knight: White is up the knight, Black the bishop, level on points.
+  assert.deepEqual(m('r1bqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RN1QKBNR w KQkq - 0 1'), { w: { pieces: ['n'], score: 0 }, b: { pieces: ['b'], score: 0 } });
+  assert.deepEqual(m('rnb1kbnr/pppppppp/8/8/8/8/PPPPPPP1/RNBQKBN1 w Qkq - 0 1'), { w: { pieces: ['q'], score: 3 }, b: { pieces: ['r', 'p'], score: 0 } });   // queen for rook + pawn
+});
