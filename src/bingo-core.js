@@ -1,19 +1,20 @@
 // Tactic Bingo: the squares, which detected events mark which squares, and the card's lines. Pure, for tests.
 
 // icon: piece images (cburnett, e.g. 'wN') or an emoji. tier: how often it turns up (a guess, to be tuned from the
-// recorded counts): common most games, medium now and then, rare maybe once a night.
+// recorded counts): common most games, medium now and then, rare maybe once a night. Tuned 2026-12-05 from about
+// 4,000 games (mostly UltraBullet): trapped queen to rare (1 in 210 games), castling lost to medium (1 in 5).
 export const SQUARES = [
   { id: 'fork', tier: 'common', name: 'Fork', icon: ['wN'] },
   { id: 'pin', tier: 'common', name: 'Pin', icon: ['wB'] },
   { id: 'skewer', tier: 'common', name: 'Skewer', icon: ['wR'] },
   { id: 'doubleCheck', tier: 'medium', name: 'Double check', icon: ['wQ', 'wN'] },
   { id: 'royalFork', tier: 'medium', name: 'Royal fork', icon: ['bK', 'bQ'] },
-  { id: 'trappedQueen', tier: 'medium', name: 'Trapped queen', icon: ['bQ'] },
+  { id: 'trappedQueen', tier: 'rare', name: 'Trapped queen', icon: ['bQ'] },
   { id: 'noEscape', tier: 'medium', name: 'No escape', icon: ['wP'] },
   { id: 'kingsDiscovery', tier: 'rare', name: "King's discovery", icon: ['wK'] },
   { id: 'smothered', tier: 'rare', name: 'Smothered mate', icon: ['bN'] },
   { id: 'underpromotion', tier: 'rare', name: 'Under­promotion', icon: ['wP', 'wN'] },
-  { id: 'castlingLost', tier: 'common', name: 'Castling lost', icon: ['bK', 'bR'] },
+  { id: 'castlingLost', tier: 'medium', name: 'Castling lost', icon: ['bK', 'bR'] },
   { id: 'octopus', tier: 'rare', name: 'Octopus', icon: '🐙' },
   { id: 'pawnMate', tier: 'rare', name: 'Pawn mate', icon: ['bP'] },
   { id: 'stalemate', tier: 'rare', name: 'Stalemate', icon: '🧊' },
@@ -87,7 +88,7 @@ export function dealCard(rnd = Math.random) {
   rare.forEach((id, k) => { card[edges[k]] = id; });
   const [d1, d2] = DIAGONAL_CELLS.map((d) => shuffled(d, rnd));
   [d1[0], d1[1], d2[0], d2[1]].forEach((cell, k) => { card[cell] = common[k]; });
-  const rest = shuffled([common[4], ...medium], rnd);
+  const rest = shuffled([...common.slice(4), ...medium], rnd);
   const open = shuffled([d1[2], d1[3], d2[2], d2[3], ...edges.slice(rare.length)], rnd);
   open.forEach((cell, k) => { card[cell] = rest[k]; });
   return card;

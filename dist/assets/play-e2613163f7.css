@@ -296,3 +296,28 @@ html.public .logged-out-watch { margin-top: 8px; }
   html.public .game { gap: 12px; }
   html.public .game-nav > button { flex: 1 1 auto; }
 }
+
+/* ---------- Stream setup (#/stream, private site): one fixed 1920 x 1080 stage, scaled to the window ---------- */
+body.streaming { background: #000; overflow: hidden; }
+body.streaming .topbar { display: none; }
+body.streaming main { padding: 0; margin: 0; width: auto; }
+.stream-stage { position: fixed; left: 50%; top: 50%; width: 1920px; height: 1080px; background: #000; overflow: hidden;
+  transform: translate(-50%, -50%) scale(var(--stream-scale, 1)); }
+/* Left: the status pill centred over the Bingo card. Right: the board with its player bars. */
+.stream-pill { position: absolute; left: 105px; width: 827px; top: 14px; height: 97px; display: flex; align-items: center; justify-content: center;
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 46px; }
+.stream-pill .pill { display: inline-flex; align-items: center; gap: 0.5em; white-space: nowrap; padding: 0.32em 0.7em 0.32em 0.42em; border-radius: 0.6em;
+  background: rgba(12, 16, 26, 0.82); color: #f2f5fb; font-weight: 600; letter-spacing: 0.01em;
+  box-shadow: 0 0.15em 0.6em rgba(0, 0, 0, 0.45), inset 0 0 0 0.05em rgba(255, 255, 255, 0.08); }
+.stream-pill .chip { font-size: 0.52em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; padding: 0.38em 0.6em; border-radius: 0.45em; background: #ffb86b; color: #231303; }
+.stream-pill .what { color: #fff; font-weight: 800; }
+.stream-pill:has(.what:empty) { visibility: hidden; }
+.stream-bingo { position: absolute; left: 105px; top: 129px; width: 827px; height: 937px; }
+.stream-bingo iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: normal; }
+.stream-board { position: absolute; left: 1011px; top: 20px; width: 803px; }
+.stream-board .game { display: block; }
+.stream-board .side { display: none; }
+.stream-board .board-col { width: 803px; }
+.stream-controls { position: fixed; left: 12px; bottom: 12px; z-index: 60; display: flex; gap: 12px; align-items: center; padding: 8px 12px;
+  background: rgba(12, 16, 26, 0.9); border: 1px solid var(--line); border-radius: 10px; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+body.stream-awake .stream-controls { opacity: 1; pointer-events: auto; }

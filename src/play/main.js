@@ -250,6 +250,9 @@ async function start() {
 
 function route() {
   const h = location.hash;
+  const streamTv = !__PUBLIC__ && h.match(/^#\/stream(?:\/(\w+))?/);
+  if (streamTv) { game?.close(); game = null; analysis?.close(); analysis = null; showStage(streamTv[1]); return; }
+  hideStage();
   const play = h.match(/^#\/game\/(\w+)/);
   const tv = h.match(/^#\/watch\/tv\/(\w+)/);
   const one = h.match(/^#\/watch\/game\/(\w+)(?:\/([\w-]+))?/);
@@ -285,6 +288,69 @@ function route() {
   }
 }
 const inView = () => game || watch || analysis;
+
+// ---------- Stream setup (#/stream/<tv channel>, private site) ----------
+// The stream's whole picture on one fixed 1920 x 1080 stage, scaled to the window: the status pill and Tactic Bingo
+// on the left, the Lichess TV board with its player bars on the right. Made to be captured as-is (a browser on the
+// server, or an OBS window capture), so nothing else is on screen; move the mouse for the channel picker.
+const STREAM_DEFAULT = 'ultraBullet';
+let streamTimer = null, streamIdle = null;
+function showStage(channel) {
+  const tv = TV_NAMES[channel] ? channel : STREAM_DEFAULT;
+  let stage = app.querySelector('.stream-stage');
+  if (!stage) {
+    watch?.close(); watch = null;
+    document.body.classList.add('streaming');
+    app.innerHTML = `
+      <div class="stream-stage">
+        <div class="stream-pill"><span class="pill"><span class="chip">Watching</span><b class="what"></b></span></div>
+        <div class="stream-bingo"><iframe title="Tactic Bingo" src="/overlay/bingo/#embed=1"></iframe></div>
+        <div class="stream-board"></div>
+      </div>
+      <div class="stream-controls">
+        <a href="#">← Back</a>
+        <select aria-label="TV channel">${Object.entries(TV_NAMES).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select>
+        <span class="fine">1920 × 1080 · the controls hide when the mouse is still</span>
+      </div>`;
+    stage = app.querySelector('.stream-stage');
+    bingoFrame = stage.querySelector('iframe');
+    const controls = app.querySelector('.stream-controls');
+    controls.querySelector('select').addEventListener('change', (e) => { location.hash = `#/stream/${e.target.value}`; });
+    addEventListener('resize', fitStream);
+    addEventListener('mousemove', wakeStreamControls);
+    fitStream();
+    streamTimer = setInterval(renderStreamPill, 1000);
+  }
+  app.querySelector('.stream-controls select').value = tv;
+  if (watch?.source?.tv !== tv) {
+    if (!watch) watch = new WatchView(stage.querySelector('.stream-board'), { onExit: goHome });
+    watch.open({ tv }, fx);
+  }
+  renderStreamPill();
+}
+function hideStage() {
+  if (!document.body.classList.contains('streaming')) return;
+  document.body.classList.remove('streaming');
+  clearInterval(streamTimer); clearTimeout(streamIdle);
+  removeEventListener('resize', fitStream);
+  removeEventListener('mousemove', wakeStreamControls);
+  watch?.close(); watch = null;
+  bingoFrame = null;
+  app.innerHTML = '';
+}
+function fitStream() {
+  document.documentElement.style.setProperty('--stream-scale', Math.min(innerWidth / 1920, innerHeight / 1080));
+}
+function wakeStreamControls() {
+  document.body.classList.add('stream-awake');
+  clearTimeout(streamIdle);
+  streamIdle = setTimeout(() => document.body.classList.remove('stream-awake'), 2500);
+}
+function renderStreamPill() {
+  const el = app.querySelector('.stream-pill .what');
+  const tv = watch?.source?.tv;
+  if (el && tv) el.textContent = TV_NAMES[tv] || tv;
+}
 
 // ---------- Tactic Bingo beside the board (game and watch screens) ----------
 // The card lives in an iframe of the bingo overlay in embed mode, as a third column right of the sidebar. The
