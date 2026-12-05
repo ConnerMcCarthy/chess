@@ -1,0 +1,72 @@
+# chesseffects.app — the public site: play Lichess with effects, nothing else.
+#   /          → chess-webapp-public/dist, built with `npm run build:public` (no OBS overlays, Stream menu,
+#                status relay or Hill Lab; analysis engine at /engine/, bingo card at /bingo/)
+# A separate checkout of ConnerMcCarthy/chess at /home/ubuntu/chess-webapp-public, so it updates on its own:
+#   cd ~/chess-webapp-public && git pull && npm ci && npm run build:public
+# The private site (chess.connermccarthy.com) is ~/chess-webapp, built with plain `npm run build`.
+# Installed at /etc/nginx/sites-available/chesseffects.app
+
+server {
+  listen 80;
+  server_name chesseffects.app www.chesseffects.app;
+
+  # Let's Encrypt (certbot webroot = /var/www/acme, shared with chess.connermccarthy.com)
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/acme;
+  }
+  location / {
+    return 301 https://chesseffects.app$request_uri;
+  }
+}
+
+server {
+  listen 443 ssl;
+  server_name www.chesseffects.app;
+  ssl_certificate /etc/letsencrypt/live/chesseffects.app/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/chesseffects.app/privkey.pem;
+  include /etc/letsencrypt/options-ssl-nginx.conf;
+  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+  return 301 https://chesseffects.app$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  server_name chesseffects.app;
+  root /home/ubuntu/chess-webapp-public/dist;
+  index index.html;
+
+  ssl_certificate /etc/letsencrypt/live/chesseffects.app/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/chesseffects.app/privkey.pem;
+  include /etc/letsencrypt/options-ssl-nginx.conf;
+  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+  # .app is HTTPS-only (HSTS preloaded). COOP/COEP make the page cross-origin isolated, which the
+  # analysis board's threaded WebAssembly engine needs.
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header Cross-Origin-Opener-Policy "same-origin" always;
+  add_header Cross-Origin-Embedder-Policy "require-corp" always;
+  add_header Cross-Origin-Resource-Policy "same-origin" always;
+
+  location ~ /\.(?!well-known) {
+    return 404;
+  }
+  location ~* \.wasm$ {
+    default_type application/wasm;
+  }
+  location = / {
+    expires -1;
+    try_files /index.html =404;
+  }
+  location = /index.html {
+    expires -1;
+  }
+  location ^~ /bingo/ {
+    expires -1;
+  }
+  location ^~ /assets/ {
+    expires 7d;
+  }
+  location / {
+    try_files $uri $uri/ =404;
+  }
+}

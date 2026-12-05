@@ -8,7 +8,13 @@ server {
   listen 80;
   server_name chess.connermccarthy.com;
 
-  return 301 https://$host$request_uri;
+  # Let's Encrypt renewals (certbot webroot = /var/www/acme, shared with chesseffects.app)
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/acme;
+  }
+  location / {
+    return 301 https://$host$request_uri;
+  }
 }
 
 server {
