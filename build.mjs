@@ -59,6 +59,7 @@ writeFileSync(`dist/assets/${jsName}`, playJs);
 writeFileSync(`dist/assets/${cssName}`, playCss);
 writeFileSync('dist/index.html', flavour(readFileSync('src/play/index.html', 'utf8')).replace('__JS__', jsName).replace('__CSS__', cssName).replaceAll('__BRAND__', BRAND));
 cpSync('src/assets/pieces', 'dist/assets/pieces', { recursive: true });
+copyFileSync('src/play/favicon.svg', 'dist/favicon.svg');   // tab icon for every page
 
 // ----- analysis engine (public only; the private site uses Hill Lab's copy) -----
 if (PUBLIC) cpSync('hill/engine', 'dist/engine', { recursive: true });

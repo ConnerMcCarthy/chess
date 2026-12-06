@@ -98,7 +98,7 @@ export class WatchView {
     this.hillShown = false;
     this.guessed = false;        // ended on a guessed time out, before (or without) Lichess saying so
     this.fens = [];              // the last few positions before this.fen, oldest first (for sacrifices)
-    this.seen = {};              // moments shown this game, for per-game limits (moments.js PER_GAME)
+    this.seen = {};              // moments shown this game, for repeat cooldowns (moments.js COOLDOWN)
     this.zugShown = false;       // zugzwang shown this game (once is plenty)
     if (this.fx) this.fx.lowTime = 0;
   }

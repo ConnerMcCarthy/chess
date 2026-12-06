@@ -60,12 +60,21 @@ test('engine helpers: zugzwang and upset rules', () => {
   assert.equal(zugzwangCandidate(boardFromFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')), false);
 });
 
-test('per-game limit: at most 3 doubled rooks a game, other moments untouched', async () => {
+test('doubled rooks cooldown: the same side waits more than 6 own moves, no per-game cap', async () => {
   const { limitPerGame } = await import('../src/moments.js');
   const seen = {};
   const fired = [];
-  for (let i = 0; i < 5; i++) fired.push(...limitPerGame([{ type: 'doubledRooks' }, { type: 'pin' }], seen));
-  assert.equal(fired.filter((e) => e.type === 'doubledRooks').length, 3);
-  assert.equal(fired.filter((e) => e.type === 'pin').length, 5);
-  assert.equal(limitPerGame([{ type: 'doubledRooks' }], {}).length, 1);   // a new game starts over
+  // 60 plies; White doubles on every one of its moves (odd plies), Black every 4th ply. A pin every ply.
+  for (let ply = 1; ply <= 60; ply++) {
+    const evs = [{ type: 'pin' }];
+    if (ply % 2 === 1) evs.push({ type: 'doubledRooks', color: 'w' });
+    if (ply % 4 === 0) evs.push({ type: 'doubledRooks', color: 'b' });
+    for (const e of limitPerGame(evs, seen)) fired.push({ ...e, ply });
+  }
+  const w = fired.filter((e) => e.type === 'doubledRooks' && e.color === 'w').map((e) => e.ply);
+  const b = fired.filter((e) => e.type === 'doubledRooks' && e.color === 'b').map((e) => e.ply);
+  assert.deepEqual(w, [1, 15, 29, 43, 57]);   // 7 own moves apart: more than 4 a game is fine now
+  assert.deepEqual(b, [4, 20, 36, 52]);       // each side has its own cooldown
+  assert.equal(fired.filter((e) => e.type === 'pin').length, 60);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w' }], {}).length, 1);   // a new game starts over
 });

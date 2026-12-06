@@ -245,6 +245,17 @@ async function start() {
       else notice = `Couldn't reach Lichess: ${e.message}`;
     }
   }
+  // chess.connermccarthy.com is majormute's own: everyone else goes to the public site. Logged out, only the login page
+  // (#/login) and the stream stage (#/stream, for the stream server's browser) stay here. A network error leaves
+  // me unknown: stay rather than send the owner away.
+  if (!__PUBLIC__) {
+    const other = me && me.id !== STREAMER;
+    if (other || (!token && !/^#\/(stream|login)\b/.test(location.hash))) {
+      if (other) await logout();
+      location.replace(`https://chesseffects.app/${/^#\/(stream|live|login)\b/.test(location.hash) ? '' : location.hash}`);
+      return;
+    }
+  }
   renderHeader();
   showStreamMenu();
   if (api) watchEvents();

@@ -61,7 +61,7 @@ export class GameView {
     this.chess = new Chess();   // replaced once the game's variant and start position are known
     this.moves = [];             // moves shown on the board (may include our optimistic move)
     this.befores = [];           // the position before each of those moves (FENs), for sacrifices
-    this.seen = {};              // moments shown this game, for per-game limits (moments.js PER_GAME)
+    this.seen = {};              // moments shown this game, for repeat cooldowns (moments.js COOLDOWN)
     this.status = 'started';
     this.winner = null;
     this.clock = null;           // { wtime, btime, at }
