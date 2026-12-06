@@ -71,11 +71,12 @@ soundPanel.addEventListener('click', (e) => { const b = e.target.closest('[data-
 
 // ---------- status overlay ("what I'm doing") ----------
 const streamBtn = $('#stream-toggle'), streamPanel = $('#stream-panel');
-// The Stream menu (status overlay, bingo link, tactic counts) is only for the channel's own Lichess account.
+// The Stream settings (status overlay, bingo link, New card, tactic counts) are only for the channel's own Lichess
+// account. They live on the Stream control page (#/live), under the Go live controls; the header button is gone.
 const STREAMER = 'majormute';
 const canStream = () => !__PUBLIC__ && me?.id === STREAMER;   // the public site has no Stream features at all
 function showStreamMenu() {
-  streamBtn.closest('.stream-menu').hidden = !canStream();
+  streamBtn.closest('.stream-menu').hidden = true;
   if (!canStream()) streamPanel.hidden = true;
 }
 const streamOpts = JSON.parse(localStorage.getItem('chess-status-opts') || '{}');
@@ -141,6 +142,8 @@ streamPanel.addEventListener('click', async (e) => {
   if (act === 'bingo-new') {
     if (!confirm('Start a new bingo card? Today\'s marks are cleared.')) return;
     bingoId(true); tickStatus();
+    // And the stream server's card (it isn't this browser): the stream control service passes it on.
+    if (!__PUBLIC__ && canStream()) streamApi('bingo-new', { id: bingoId() });
     b.textContent = 'New card sent'; setTimeout(() => (b.textContent = 'New card'), 1500);
     return;
   }
@@ -352,8 +355,10 @@ function showStage(channel, layout) {
         if (/^[A-Za-z0-9_-]{22,64}$/.test(j?.key || '')) streamTallyKey = j.key;
       }).catch(() => {});
     }
+    let bingoCheck = 0;
     streamTimer = setInterval(() => {
       renderStreamPill();
+      if (!__PUBLIC__ && ++bingoCheck % 20 === 1) checkStreamBingo();
       // Last resort for a stream left running for hours: if the TV feed has sent nothing for 5 minutes even though
       // WatchView keeps reconnecting, reload the whole page (the bingo card is kept in localStorage).
       if (watch?.lastMsg && Date.now() - watch.lastMsg > 5 * 60 * 1000) { console.warn('TV silent for 5 minutes: reloading'); location.reload(); }
@@ -369,6 +374,16 @@ function showStage(channel, layout) {
     watch.open({ tv }, fx);
   }
   renderStreamPill();
+}
+// New card on the Stream setup page, for the stream server's own browser: the owner's click is stored by the
+// stream control service (/stream/api/bingo); every 20 seconds the stage asks for it, and a new one swaps the card.
+function checkStreamBingo() {
+  fetch('/stream/api/bingo').then((r) => (r.ok ? r.json() : null)).then((j) => {
+    const id = j?.id;
+    if (!id || localStorage.getItem('chess-bingo-id') === id) return;
+    localStorage.setItem('chess-bingo-id', id);
+    bingoFrame?.contentWindow?.postMessage({ type: 'bingo', reset: id }, location.origin);
+  }).catch(() => {});
 }
 function hideStage() {
   if (!document.body.classList.contains('streaming')) return;
@@ -445,6 +460,16 @@ function renderStreamControl() {
       <p class="sc-msg"></p>
       <p class="fine">Sends the <a href="#/stream">Stream setup</a> picture to Restream from the stream server, horizontal and vertical.</p>
     </section>`;
+  // The Stream settings (status overlay, Tactic Bingo, tactic counts), under the controls.
+  if (canStream()) {
+    const box = document.createElement('section');
+    box.className = 'panel stream-ctl sc-overlays';
+    box.innerHTML = '<h2>Overlays &amp; Tactic Bingo</h2>';
+    box.append(streamPanel);
+    streamPanel.hidden = false;
+    renderStream();
+    app.append(box);
+  }
   const sc = app.querySelector('.stream-ctl'), form = sc.querySelector('.sc-key'), input = form.querySelector('input');
   const msg = (t) => { sc.querySelector('.sc-msg').textContent = t || ''; };
   let s = {};

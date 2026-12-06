@@ -290,6 +290,7 @@ if (demo) {
   addEventListener('storage', (e) => { if (e.key === 'chess-bingo-id') checkReset(); });
   addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.data?.type !== 'bingo') return;
+    if (typeof e.data.reset === 'string' && e.data.reset !== state.resetId) resetCard(e.data.reset);   // New card, from the stream page
     if (e.data.live != null) setLive(!!e.data.live, e.data.live ? 'Live' : 'Waiting');
     if (Array.isArray(e.data.events)) mark(squaresFor(e.data.events), String(e.data.where || ''));
   });

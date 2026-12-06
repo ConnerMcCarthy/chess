@@ -542,7 +542,7 @@ export class GameView {
     const toMove = this.chess.turn() === 'w' ? 'white' : 'black';
     const over = this.status !== 'started' || this.chess.isGameOver() || (this.clockMs(toMove) ?? 1) <= 0;
     this.fx.lowTime = !over && this.view === null && !noLowPulse(this.full?.speed, (this.full?.clock?.increment || 0) / 1000) ? lowTimeLevel(mine, low) : 0;
-    // Time scramble: both clocks under the low-clock line, once a game.
+    // Time scramble: both clocks under the low-clock line, once a game (right away in a game that starts that low).
     const wMs = this.clockMs('white'), bMs = this.clockMs('black');
     if (!over && !this.seen.scramble && wMs != null && bMs != null && wMs > 0 && bMs > 0 && Math.max(wMs, bMs) <= low) {
       this.seen.scramble = true;

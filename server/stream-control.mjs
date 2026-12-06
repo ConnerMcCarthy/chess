@@ -11,6 +11,8 @@
 //   POST /stream/api/stop     stop streaming
 //   POST /stream/api/key      body { key }: save the Restream key (restarts the stream if it's running)
 //   GET  /stream/api/tally-key  the stream page's tactic-count key (tallyKey in the settings), only to the stream server
+//   POST /stream/api/bingo-new  body { id }: New card on the owner's Stream setup page, for the stream server's card
+//   GET  /stream/api/bingo      { id }: the latest New card id (no login: the stream page asks every 20 seconds)
 //
 // The key goes to the stream server on SSH's stdin, never on a command line, and is never logged or sent back.
 //
@@ -75,6 +77,10 @@ function start() {
   const sshKey = process.env.STREAM_SSH_KEY || join(homedir(), '.ssh', 'chess_stream');
   const limiter = makeLimiter();
   const LICHESS = process.env.LICHESS_HOST || 'https://lichess.org';   // tests only: a mock Lichess
+  // The latest New card id (kept across restarts, so a restart doesn't look like a new card).
+  const bingoFile = join(dirname(process.env.STREAM_CONTROL_FILE || join(here, 'data', 'stream-control.json')), 'stream-bingo.json');
+  let bingoCard = null;
+  try { bingoCard = JSON.parse(readFileSync(bingoFile, 'utf8')).id || null; } catch {}
 
   // token hash -> { owner: bool, at }. Owners are re-checked hourly, others after a minute.
   const logins = new Map();
@@ -156,6 +162,8 @@ function start() {
     if (req.method === 'GET' && path === '/stream/api/tally-key') {
       return ip === settings.host && settings.tallyKey ? send(res, 200, { key: settings.tallyKey }) : send(res, 404, { error: 'not found' });
     }
+    // The latest New card id for the stream page (just a random id: nothing secret).
+    if (req.method === 'GET' && path === '/stream/api/bingo') return send(res, 200, { id: bingoCard });
     if (limiter.locked(ip)) return send(res, 429, { error: 'Too many tries. Try again in 15 minutes.' });
     const owner = await ownerLogin((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     if (owner === null) return send(res, 503, { error: "Couldn't check your Lichess login. Try again in a minute." });
@@ -182,6 +190,15 @@ function start() {
         console.log(`[stream-control] stop from ${ip}: ${r.code === 0 ? 'ok' : `failed (${r.code})`}`);
         if (r.code === 255 || r.code === -1) return send(res, 503, { error: 'The stream server is off.', ...(await status(true)) });
         return send(res, r.code === 0 ? 200 : 502, await status(true));
+      }
+
+      if (req.method === 'POST' && path === '/stream/api/bingo-new') {
+        const body = await readBody(req);
+        if (!/^[a-z0-9]{4,16}$/.test(body?.id || '')) return send(res, 400, { error: 'bad id' });
+        bingoCard = body.id;
+        writeFileSync(bingoFile, JSON.stringify({ id: bingoCard }) + '\n');
+        console.log(`[stream-control] new bingo card from ${ip}`);
+        return send(res, 200, { id: bingoCard });
       }
 
       if (req.method === 'POST' && path === '/stream/api/key') {

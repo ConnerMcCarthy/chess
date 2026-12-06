@@ -190,7 +190,13 @@ export class WatchView {
       // TV: a new game is featured. Reset and show it.
       const d = m.d;
       const keepFlip = this.flipped;
+      // Every (re)connection starts with the game being shown. The same game after a reconnect isn't a new game: keep
+      // what has already fired in it, so once-a-game effects (time scramble, frozen pawns, pigs, endgames) and the
+      // doubled-rooks cooldown don't start over.
+      const same = !!d.id && d.id === this.gameId;
+      const keep = same && { seen: this.seen, zugShown: this.zugShown, hillShown: this.hillShown, incSeen: this.incSeen, fens: this.fens };
       this.reset();
+      if (keep) Object.assign(this, keep);
       this.flipped = keepFlip;
       this.gameId = d.id;
       this.baseOrientation = d.orientation || 'white';
@@ -417,7 +423,8 @@ export class WatchView {
       const flagged = (this.clockMs(this.turn()) ?? 1) <= 0;
       const live = this.status === 'started' && !!this.lastMove && !this.over && !this.hillShown && !flagged;
       this.fx.lowTime = live ? watchLowLevel(this.clockMs('white'), this.clockMs('black'), this.turn(), speed, this.tc?.increment ?? (this.incSeen ? 1 : 0)) : 0;
-      // Time scramble: both clocks under the low-clock line (5s in bullet), once a game.
+      // Time scramble: both clocks under the low-clock line (5s in bullet), once a game. A game that starts with
+      // almost no time (3+1) gets it right away, on purpose.
       const wMs = this.clockMs('white'), bMs = this.clockMs('black');
       if (live && !this.seen.scramble && wMs != null && bMs != null && wMs > 0 && bMs > 0 && Math.max(wMs, bMs) <= low) {
         this.seen.scramble = true;
