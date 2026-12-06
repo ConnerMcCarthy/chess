@@ -18,7 +18,7 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) params.set(k, 
 const demo = params.get('demo') === '1';
 
 const $ = (s) => document.querySelector(s);
-const grid = $('#grid'), card = $('#card'), toastEl = $('#toast'), bigEl = $('#big span'), live = $('#live');
+const grid = $('#grid'), card = $('#card'), bigEl = $('#big span'), live = $('#live');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- the card ----------
@@ -42,7 +42,7 @@ const icon = (sq) => (Array.isArray(sq.icon) ? sq.icon.map((p) => `<img src="/as
 function renderCard() {
   grid.innerHTML = state.order.map((id, i) => {
     const sq = SQUARE_BY_ID[id], h = state.hits[id];
-    return `<div class="cell${h ? ' hit' : ''}" data-i="${i}" data-id="${id}"><div class="dab"></div>
+    return `<div class="cell${h ? ' hit' : ''}" data-i="${i}" data-id="${id}">
       <div class="ico">${icon(sq)}</div><div class="name">${esc(sq.name).replace(/\n/g, '<br>')}</div>
       <div class="where">${h ? esc(h.where) : ''}</div><div class="count${h?.n > 1 ? ' show' : ''}">×${h?.n || 0}</div></div>`;
   }).join('');
@@ -59,8 +59,6 @@ function renderFooter() {
 const cellEl = (id) => grid.querySelector(`.cell[data-id="${id}"]`);
 
 // ---------- marking ----------
-const queue = [];   // toasts waiting their turn
-let toasting = false;
 // While a BINGO! plays, the next card isn't dealt yet: marks wait and land on the new card.
 let dealing = false;
 const held = [];
@@ -86,22 +84,13 @@ function mark(ids, where) {
     el.querySelector('.where').textContent = h.where;
     const c = el.querySelector('.count'); c.textContent = `×${h.n}`; c.classList.toggle('show', h.n > 1);
     el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
-    if (fresh.includes(id)) { queue.push({ id, where }); confettiAt(el, 50); }
+    if (fresh.includes(id)) confettiAt(el, 50);   // the square lights up; no pop-up with the name
   }
   renderFooter();
   if (newLines.length) {
     setTimeout(() => celebrate(newLines), 700);
     setTimeout(dealNewCard, 700 + 3600);   // after the BINGO! animation: a fresh card
   }
-  nextToast();
-}
-function nextToast() {
-  if (toasting || !queue.length) return;
-  toasting = true;
-  const { id, where } = queue.shift();
-  toastEl.innerHTML = `${esc(SQUARE_BY_ID[id].name.replace('­', '').replace(/\n/g, ' · '))}!<small>${esc(where)}</small>`;
-  toastEl.classList.add('show');
-  setTimeout(() => { toastEl.classList.remove('show'); setTimeout(() => { toasting = false; nextToast(); }, 350); }, 2400);
 }
 function celebrate(lineIdxs) {
   const blackout = state.order.every((id) => state.hits[id]);

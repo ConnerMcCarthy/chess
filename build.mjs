@@ -42,7 +42,8 @@ if (!PUBLIC) {
   copyFileSync('src/site/setup.html', 'dist/overlay/setup/index.html');
   copyFileSync('src/site/status.html', 'dist/overlay/status/index.html');
   mkdirSync('dist/sounds', { recursive: true });
-  copyFileSync('src/site/sound-test.html', 'dist/sounds/index.html');   // shatter sound test page
+  const soundJs = await build({ entryPoints: ['src/sound-test.js'], bundle: true, format: 'esm', minify: true, write: false, target: 'chrome103', define });
+  writeFileSync('dist/sounds/index.html', readFileSync('src/site/sound-test.html', 'utf8').replace('/*BUNDLE*/', () => inline(soundJs.outputFiles[0].text)));   // effect sound test page
 }
 
 // ----- tactic bingo (one file): the OBS overlay on the private site, the sidebar card on both -----

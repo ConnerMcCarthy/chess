@@ -29,7 +29,7 @@ export const SQUARES = [
   { id: 'skewerCheck', tier: 'medium', name: 'Skewer with check', icon: ['wQ', 'bK'] },         // 13%
   { id: 'promotion', tier: 'medium', name: 'Promotion', icon: '👑' },                           // 13%
   { id: 'rookFork', tier: 'medium', name: 'Rook fork', icon: ['bR'] },                          // 12%
-  { id: 'exchangeSac', tier: 'medium', name: 'Exchange sac\nThe rooook', icon: ['wR', 'bN'] },   // ~16%: any rook sac (exchange 10% + for pawns 7%)
+  { id: 'exchangeSac', tier: 'medium', name: 'The rooook', icon: ['wR', 'bN'] },   // ~16%: any rook sac (exchange 10% + for pawns 7%)
   { id: 'rookEndgame', tier: 'medium', name: 'Rook endgame', icon: ['wR', 'bR'] },              // 9%
   { id: 'pawnFork', tier: 'medium', name: 'Pawn fork', icon: ['wP'] },                          // 9%
   { id: 'royalFork', tier: 'medium', name: 'Royal fork', icon: ['bK', 'bQ'] },                  // 9%

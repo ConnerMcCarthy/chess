@@ -50,7 +50,7 @@ export const PRESETS = [
   { name: 'Insufficient material', fen: '4k3/8/8/8/8/8/3p4/3NK3 w - - 0 1', move: 'e1d2' },
   { name: 'Time scramble', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'scramble', sub: '0:03 – 0:02' } },
   { name: 'Draw', fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', effect: { type: 'draw', kings: ['e3', 'e6'] } },
-  { name: 'Queen sacrifice', fen: '4k3/5p2/8/7Q/8/8/8/4K3 w - - 0 1', moves: ['h5f7', 'e8f7'] },
+  { name: 'Queen sacrifice', fen: 'r1b1k3/pp3p2/8/7Q/8/8/PP3PPP/RN2K3 w - - 0 1', moves: ['h5f7', 'e8f7'] },
   { name: 'Bishop sacrifice', fen: 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R2QK2R w KQ - 0 1', moves: ['d3h7', 'g8h7'] },
   { name: 'Exchange sac (The rook)', fen: '6k1/5ppp/5n2/8/8/8/6PP/5RK1 w - - 0 1', moves: ['f1f6', 'g7f6'] },
   { name: 'Rooks doubled', fen: '6k1/pp3ppp/8/8/8/8/PP2RPPP/R5K1 w - - 0 1', move: 'a1e1' },
@@ -64,6 +64,12 @@ export const PRESETS = [
   { name: 'King of the Hill', fen: '7k/8/8/8/8/3K4/8/8 w - - 0 1', move: 'd3d4', variant: 'kingOfTheHill' },
   { name: '960 castle', fen: 'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w KQkq - 0 1', move: 'f1g1', variant: 'chess960' },
 ];
+
+// The test animations that also play a sound (sound.js FX_SOUND, the time-out shatter, en passant, queen sac).
+const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time'];
+const presetButtons = (sound) => PRESETS.map((p, i) => [p, i]).filter(([p]) => WITH_SOUND.includes(p.name) === sound)
+  .sort(([a], [b]) => (sound ? WITH_SOUND.indexOf(a.name) - WITH_SOUND.indexOf(b.name) : 0))
+  .map(([p, i]) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('');
 
 // A random Chess960 start (Scharnagl's method: bishops on opposite colours, king between the rooks).
 export function random960() {
@@ -226,7 +232,10 @@ export class AnalysisView {
           <ol class="movelist an-moves"></ol>
           <details class="an-presets" open><summary>Test animations</summary>
             <p class="an-testgame"><a class="button primary small" href="#/test-game">▶ Test game</a> <span class="fine">a scripted rated 10+5 game with several tactics, then highlights</span></p>
-            <div class="an-preset-grid">${PRESETS.map((p, i) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
+            <p class="an-preset-head">🔊 With sound</p>
+            <div class="an-preset-grid">${presetButtons(true)}</div>
+            <p class="an-preset-head">Effects only</p>
+            <div class="an-preset-grid">${presetButtons(false)}</div>
             <p class="fine">Loads a position and plays the move. ▶ after ◀ replays it.</p></details>
         </aside>
       </div>`;

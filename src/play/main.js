@@ -129,7 +129,11 @@ function renderStream() {
     <button class="primary small" data-stream="on">Turn on</button>`;
 }
 streamPanel.addEventListener('toggle', (e) => { if (e.target.matches('details.tally') && e.target.open) loadTally(); }, true);
-const openStream = (open) => { if (open) renderStream(); streamPanel.hidden = !open; streamBtn.setAttribute('aria-expanded', String(open)); };
+const openStream = (open) => {
+  // On Stream control (#/live) the panel is part of the page, not a drop-down: clicks in it (or anywhere) don't close it.
+  if (!open && streamPanel.closest('.sc-overlays')) return;
+  if (open) renderStream(); streamPanel.hidden = !open; streamBtn.setAttribute('aria-expanded', String(open));
+};
 streamBtn.addEventListener('click', () => openStream(streamPanel.hidden));
 renderStream();
 streamPanel.addEventListener('click', async (e) => {

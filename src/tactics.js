@@ -246,11 +246,15 @@ export function removedDefender(before, after, to, color) {
     // capturing piece hitting it on its own is just a capture with a threat.)
     const hitters = attackersOf(after, s, color).filter((x) => x !== to && attackersOf(before, s, color).includes(x));
     if (!hitters.length) continue;
-    // Our capturing piece mustn't just be lost for it (taken back by something cheaper), and taking it back
-    // mustn't guard the piece again.
+    // If something cheaper can take our capturing piece back, the trade still has to come out ahead: what we
+    // took plus the piece left hanging, minus our capturing piece (a knight takes the pawn guarding a knight, a
+    // pawn takes it back, the queen takes the knight: +1). 
     const takers = attackersOf(after, to, enemy);
-    if (takers.some((x) => VALUE[typeOf(after[x])] < VALUE[typeOf(after[to])])) continue;
-    if (takers.some((x) => { const b = { ...after }; b[to] = after[x]; delete b[x]; return attackersOf(b, s, enemy).length > 0; })) continue;
+    const cheaper = takers.some((x) => VALUE[typeOf(after[x])] < VALUE[typeOf(after[to])]);
+    if (cheaper && VALUE[typeOf(victim)] + VALUE[typeOf(p)] - VALUE[typeOf(after[to])] < 1) continue;
+    // After a recapture the piece must still be lost: more of our pieces on it than theirs guarding it (Nxf7 Kxf7:
+    // the king guards g6 again, but the queen and bishop both hit it).
+    if (takers.some((x) => { const b = { ...after }; b[to] = after[x]; delete b[x]; return attackersOf(b, s, enemy).length >= attackersOf(b, s, color).length; })) continue;
     return { type: 'removeDefender', square: to, target: s, attackers: hitters, color, defender: typeOf(victim), defenderColor: enemy };
   }
   return null;

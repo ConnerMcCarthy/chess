@@ -34,8 +34,10 @@ test('removing the defender: taking the only guard leaves the piece it guarded h
   assert.equal(rd.target, 'e5');
   assert.deepEqual(rd.attackers, ['e1']);
   assert.equal(rd.defender, 'n');
-  // A second guard: nothing removed.
-  assert.equal(find(play('4k3/3p4/2n5/1B2b3/8/8/8/4R1K1 w - - 0 1', 'b5c6'), 'removeDefender'), undefined);
+  // A second guard on e5 (the d6 pawn): nothing removed.
+  assert.equal(find(play('4k3/8/2np4/1B2b3/8/8/8/4R1K1 w - - 0 1', 'b5c6'), 'removeDefender'), undefined);
+  // A pawn can take the bishop back, but Bxc6 dxc6 Rxe5 still wins a piece: it counts.
+  assert.ok(find(play('4k3/3p4/2n5/1B2b3/8/8/8/4R1K1 w - - 0 1', 'b5c6'), 'removeDefender'));
 });
 
 test('castling with check', () => {
@@ -79,4 +81,10 @@ test('endgame kinds', () => {
   assert.equal(limitPerGame([{ type: 'endgame', kind: 'rook' }], seen).length, 0);
   assert.equal(limitPerGame([{ type: 'endgame', kind: 'insufficient' }], seen).length, 1);
   assert.deepEqual(tacticKeys([{ type: 'endgame', kind: 'rook' }]), ['endgame', 'endgameRook']);
+});
+
+test('removing the defender: Nxf7 takes the pawn guarding the g6 knight; the king can retake but Q and B still win it', () => {
+  // TheRealGenghisKhan game l78B2xDU, 14. Nxf7 (Rxf7 15. Qxg6).
+  const rd = find(play('r1bq1rk1/pp3pp1/2n1p1np/6NQ/3P4/P1PB4/5PPP/R1B2RK1 w - - 0 14', 'g5f7'), 'removeDefender');
+  assert.ok(rd); assert.equal(rd.target, 'g6');
 });
