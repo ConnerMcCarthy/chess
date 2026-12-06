@@ -68,6 +68,14 @@
   @keyframes flipin { from { transform: rotateY(-90deg) scale(0.8); opacity: 0; } }
   footer { height: 34px; display: flex; align-items: center; justify-content: space-between; font-size: 17px; font-weight: 700; color: #9fb3d1; }
   footer b { color: #fff; font-weight: 900; }
+  /* big=1, for the stream: larger names, no "move · player" line */
+  body.big .cell { gap: 8px; }
+  body.big .cell .where { display: none; }
+  body.big .cell .name { font-size: 19px; letter-spacing: 0.01em; line-height: 1.05; padding: 0 4px; }
+  body.big .cell .ico, body.big .cell .ico img { height: 52px; }
+  body.big .cell .ico img { width: 52px; }
+  body.big .cell .count { font-size: 16px; padding: 1px 7px; }
+  body.big footer { font-size: 20px; }
   #bingos { color: #ffd36b; font-weight: 900; letter-spacing: 0.06em; }
   #toast { position: absolute; left: 50%; top: 92px; transform: translate(-50%, -12px); opacity: 0; padding: 10px 20px; border-radius: 14px;
     background: rgba(12, 16, 26, 0.95); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(255, 211, 107, 0.8);

@@ -9,6 +9,8 @@ const LICHESS = 'https://lichess.org';
 const params0 = new URLSearchParams(location.hash.slice(1));
 const embed = __PUBLIC__ || params0.get('embed') === '1';   // public site: only ever inside its own sidebar   // inside the play site's sidebar: fed by the site, its own card
 const STORE = embed ? 'chess-bingo-site-v1' : 'chess-bingo-v1';
+// big=1 (the Stream setup page): bigger square names for a stream, without the move and player under them.
+if (params0.get('big') === '1') document.body.classList.add('big');
 const STALE_MS = 10 * 60 * 60 * 1000;   // no new mark for 10 hours: a new night, a new card
 
 const params = new URLSearchParams(location.search);

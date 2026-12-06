@@ -250,8 +250,8 @@ async function start() {
 
 function route() {
   const h = location.hash;
-  const streamTv = !__PUBLIC__ && h.match(/^#\/stream(?:\/(\w+))?/);
-  if (streamTv) { stopStreamControl(); game?.close(); game = null; analysis?.close(); analysis = null; showStage(streamTv[1]); return; }
+  const streamTv = !__PUBLIC__ && h.match(/^#\/stream(?:\/(\w+))?(?:\/(vertical))?/);
+  if (streamTv) { stopStreamControl(); game?.close(); game = null; analysis?.close(); analysis = null; showStage(streamTv[1], streamTv[2]); return; }
   hideStage();
   stopStreamControl();
   if (!__PUBLIC__ && h === '#/live') { game?.close(); game = null; watch?.close(); watch = null; analysis?.close(); analysis = null; renderStreamControl(); return; }
@@ -297,8 +297,12 @@ const inView = () => game || watch || analysis;
 // server, or an OBS window capture), so nothing else is on screen; move the mouse for the channel picker.
 const STREAM_DEFAULT = 'ultraBullet';
 let streamTimer = null, streamIdle = null;
-function showStage(channel) {
+// #/stream/<channel>/vertical previews the vertical stream instead: a 1080 x 1920 stage laid out like the stream
+// server's vertical output (deploy/stream-server/stream.sh): clear 50px bands top and bottom, the board at full
+// width, the bingo card centred underneath, no status pill. The stream server itself always shows horizontal.
+function showStage(channel, layout) {
   const tv = TV_NAMES[channel] ? channel : STREAM_DEFAULT;
+  const vertical = layout === 'vertical';
   let stage = app.querySelector('.stream-stage');
   if (!stage) {
     watch?.close(); watch = null;
@@ -306,25 +310,34 @@ function showStage(channel) {
     app.innerHTML = `
       <div class="stream-stage">
         <div class="stream-pill"><span class="pill"><span class="chip">Watching</span><b class="what"></b></span></div>
-        <div class="stream-bingo"><iframe title="Tactic Bingo" src="/overlay/bingo/#embed=1"></iframe></div>
+        <div class="stream-bingo"><iframe title="Tactic Bingo" src="/overlay/bingo/#embed=1&big=1"></iframe></div>
         <div class="stream-board"></div>
       </div>
       <div class="stream-controls">
         <a href="#">← Back</a>
-        <select aria-label="TV channel">${Object.entries(TV_NAMES).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select>
+        <select class="layout" aria-label="Layout"><option value="">Horizontal 16:9</option><option value="vertical">Vertical 9:16</option></select>
+        <select class="channel" aria-label="TV channel">${Object.entries(TV_NAMES).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select>
         <span class="fine">1920 × 1080 · the controls hide when the mouse is still</span>
       </div>`;
     stage = app.querySelector('.stream-stage');
     bingoFrame = stage.querySelector('iframe');
     const controls = app.querySelector('.stream-controls');
-    controls.querySelector('select').addEventListener('change', (e) => { location.hash = `#/stream/${e.target.value}`; });
+    const go = () => {
+      const l = controls.querySelector('.layout').value;
+      location.hash = `#/stream/${controls.querySelector('.channel').value}${l ? `/${l}` : ''}`;
+    };
+    controls.querySelectorAll('select').forEach((sel) => sel.addEventListener('change', go));
     addEventListener('resize', fitStream);
     addEventListener('mousemove', wakeStreamControls);
     fitStream();
     startSound();
     streamTimer = setInterval(renderStreamPill, 1000);
   }
-  app.querySelector('.stream-controls select').value = tv;
+  app.querySelector('.stream-controls .channel').value = tv;
+  app.querySelector('.stream-controls .layout').value = vertical ? 'vertical' : '';
+  stage.classList.toggle('vertical', vertical);
+  app.querySelector('.stream-controls .fine').textContent = `${vertical ? '1080 × 1920' : '1920 × 1080'} · the controls hide when the mouse is still`;
+  fitStream();
   if (watch?.source?.tv !== tv) {
     if (!watch) watch = new WatchView(stage.querySelector('.stream-board'), { onExit: goHome });
     watch.open({ tv }, fx);
@@ -342,7 +355,8 @@ function hideStage() {
   app.innerHTML = '';
 }
 function fitStream() {
-  document.documentElement.style.setProperty('--stream-scale', Math.min(innerWidth / 1920, innerHeight / 1080));
+  const v = app.querySelector('.stream-stage.vertical');
+  document.documentElement.style.setProperty('--stream-scale', v ? Math.min(innerWidth / 1080, innerHeight / 1920) : Math.min(innerWidth / 1920, innerHeight / 1080));
 }
 function wakeStreamControls() {
   document.body.classList.add('stream-awake');

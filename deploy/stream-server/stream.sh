@@ -36,21 +36,25 @@ nice -n "${CHROME_NICE:-10}" google-chrome --kiosk --no-first-run --no-default-b
   --user-data-dir=$DATA/chrome "$SITE/#/stream/$CHANNEL" >/dev/null 2>&1 &
 sleep 12   # let the page load and the TV game start
 
-# One capture, two outputs. Horizontal: the screen. Vertical (VERT_W x VERT_W*16/9, default 900x1600): the board with its player bars across
-# the top, then the Tactic Bingo card and the status pill underneath, cut from the Stream setup stage. Stage
-# positions are for 1920x1080; c() scales them to the screen size.
+# One capture, two outputs. Horizontal: the screen. Vertical (VERT_W x VERT_W*16/9, default 900x1600): clear bands at
+# the top and bottom for the platform's banners, the board with its player bars, and under it only the Tactic Bingo
+# grid (no title, LIVE or footer), big enough to read. Laid out in pixels of a 1080x1920 frame, then scaled:
+#   VERT_TOP / VERT_BOTTOM  the bands (default 100 each)
+#   VERT_BINGO_W            the grid's width (default 760); the board gets the height that's left, centred
+# Cut from the Stream setup stage; stage positions are for 1920x1080 and c() scales them to the screen size. The
+# Stream setup page's Vertical preview (play.css, .stream-stage.vertical) draws the same layout: keep them in step.
 c() { echo $(( $1 * SW / 1920 / 2 * 2 )); }
 VW=${VERT_W:-900}; VH=$(( VW * 16 / 9 / 2 * 2 ))
-BH=$(( VW * 1020 / 803 / 2 * 2 ))              # board column (803x1020 on the stage) at full width
-LH=$(( VH - BH ))                               # what's left underneath
-BW=$(( LH * 827 / 937 / 2 * 2 ))                # bingo card (827x937) at that height
-PW=$(( (VW - BW) * 9 / 10 / 2 * 2 ))            # status pill (827x97) in the space beside it
-FC="[0:v]split=2[h][b];[b]split=3[b1][b2][b3];\
-[b1]crop=$(c 803):$(c 1020):$(c 1011):$(c 20),scale=$VW:$BH[board];\
-[b2]crop=$(c 827):$(c 937):$(c 105):$(c 129),scale=$BW:$LH[bingo];\
-[b3]crop=$(c 827):$(c 97):$(c 105):$(c 14),scale=$PW:-2[pill];\
-[board]pad=$VW:$VH:0:0:black[t1];[t1][bingo]overlay=0:$BH[t2];\
-[t2][pill]overlay=$BW+($VW-$BW-w)/2:$BH+($LH-h)/2[v]"
+v() { echo $(( $1 * VW / 1080 / 2 * 2 )); }       # 1080-frame pixels -> output pixels
+TOP=${VERT_TOP:-100}; BOT=${VERT_BOTTOM:-100}; GW=${VERT_BINGO_W:-760}; GAP=24
+GH=$(( GW * 734 / 779 ))                          # bingo grid (779x734 on the stage, a little margin for the glow)
+BH=$(( 1920 - TOP - BOT - GH - GAP ))             # board column (803x1020 on the stage) gets the rest
+BW=$(( BH * 803 / 1020 ))
+FC="[0:v]split=2[h][b];[b]split=2[b1][b2];\
+[b1]crop=$(c 803):$(c 1020):$(c 1011):$(c 20),scale=$(v $BW):$(v $BH)[board];\
+[b2]crop=$(c 779):$(c 734):$(c 129):$(c 247),scale=$(v $GW):$(v $GH)[bingo];\
+[board]pad=$VW:$VH:(ow-iw)/2:$(v $TOP):black[t1];\
+[t1][bingo]overlay=($VW-w)/2:$(v $(( TOP + BH + GAP )))[v]"
 ENC="-c:v libx264 -preset $PRESET -b:v $BITRATE -maxrate $BITRATE -bufsize $BITRATE -x264-params nal-hrd=cbr -pix_fmt yuv420p -g $((FPS*2)) -r $FPS -c:a aac -b:a 160k -ar 48000 -ac 2"
 IN="-thread_queue_size 1024 -f x11grab -framerate $FPS -video_size ${SW}x${SH} -draw_mouse 0 -i :99 -thread_queue_size 1024 -f pulse -i chess.monitor"
 
