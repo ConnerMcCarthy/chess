@@ -2,10 +2,61 @@
 // The site plays IN_USE (sound.js); the /sounds/ test page plays these and the CANDIDATES from the same code.
 // Each recipe builds its sound with the helpers below; every sound is normalized to the same peak (0.6).
 
-export async function renderFx(rate, recipe) {
-  const { fn, dur = 1.6, level = 1 } = recipe;   // level: loudness relative to the others (peak 0.6 × level)
+// Smoothing styles: a master chain after the sound, to take the edge off. lp: low-pass (Hz); shelf: high-shelf cut
+// (dB above 3.5 kHz); room: [wet 0..1, seconds] of a soft synthetic reverb; squash: gentle compression.
+export const SMOOTHING = {
+  none: { name: 'None' },
+  soft: { name: 'Soft: highs rounded off', lp: 7000, shelf: -5 },
+  warm: { name: 'Warm: darker, a touch of room', lp: 4200, shelf: -8, room: [0.14, 0.6] },
+  roomy: { name: 'Roomy: softer edges in a small hall', lp: 6000, shelf: -4, room: [0.3, 1.3] },
+  velvet: { name: 'Velvet: dark, compressed, very soft', lp: 3000, shelf: -10, room: [0.18, 0.8], squash: true },
+};
+
+// The smoothing chain: input -> [compressor] -> low-pass -> high shelf -> dry + reverb -> destination.
+function smoothingChain(off, smooth) {
+  const rate = off.sampleRate;
+  const input = off.createGain();
+  let node = input;
+  if (smooth.squash) {
+    const c = off.createDynamicsCompressor(); c.threshold.value = -24; c.ratio.value = 3; c.attack.value = 0.01; c.release.value = 0.2;
+    node = node.connect(c);
+  }
+  if (smooth.lp) { const f = off.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = smooth.lp; f.Q.value = 0.5; node = node.connect(f); }
+  if (smooth.shelf) { const f = off.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = 3500; f.gain.value = smooth.shelf; node = node.connect(f); }
+  node.connect(off.destination);
+  if (smooth.room) {
+    const [wet, secs] = smooth.room;
+    const n = Math.ceil(rate * secs), ir = off.createBuffer(1, n, rate), d = ir.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < n; i++) { lp = lp * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = lp * Math.pow(1 - i / n, 2.5); }   // dark, decaying noise
+    const conv = off.createConvolver(); conv.buffer = ir;
+    const g = off.createGain(); g.gain.value = wet;
+    node.connect(conv).connect(g).connect(off.destination);
+  }
+  return input;
+}
+const peakOf = (d) => { let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); return peak; };
+
+// A recording through a smoothing style, kept at its own peak (for the pig grunt).
+export async function smoothBuffer(buf, smooth = SMOOTHING.none) {
+  if (!smooth.lp && !smooth.shelf && !smooth.room && !smooth.squash) return buf;
+  const rate = buf.sampleRate;
+  const off = new OfflineAudioContext(1, Math.ceil(buf.length + rate * (smooth.room ? smooth.room[1] : 0)), rate);
+  const src = off.createBufferSource(); src.buffer = buf;
+  src.connect(smoothingChain(off, smooth)); src.start();
+  const out = await off.startRendering();
+  const before = Math.max(...Array.from({ length: buf.numberOfChannels }, (_, c) => peakOf(buf.getChannelData(c))));
+  const d = out.getChannelData(0), after = peakOf(d);
+  if (after) for (let i = 0; i < d.length; i++) d[i] *= before / after;
+  return out;
+}
+
+// smooth: a SMOOTHING style; left out, the recipe's own (recipe.smooth, a SMOOTHING key) is used.
+export async function renderFx(rate, recipe, smooth = SMOOTHING[recipe.smooth] || SMOOTHING.none) {
+  const { fn, level = 1 } = recipe;   // level: loudness relative to the others (peak 0.6 × level)
+  const dur = (recipe.dur || 1.6) + (smooth.room ? smooth.room[1] : 0);
   const off = new OfflineAudioContext(1, Math.ceil(rate * dur), rate);
-  const out = off.createGain(); out.connect(off.destination);
+  const out = smoothingChain(off, smooth);
   const R = (a, b) => a + Math.random() * (b - a);
   const noiseBuf = (len, decay) => {
     const n = Math.ceil(rate * len), b = off.createBuffer(1, n, rate), d = b.getChannelData(0);
@@ -85,9 +136,7 @@ export async function renderFx(rate, recipe) {
   };
   fn(k);
   const buf = await off.startRendering();
-  const d = buf.getChannelData(0);
-  let peak = 0;
-  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const d = buf.getChannelData(0), peak = peakOf(d);
   if (peak) for (let i = 0; i < d.length; i++) d[i] *= (0.6 * level) / peak;
   return buf;
 }
@@ -115,21 +164,21 @@ const sword = (p) => (k) => {
   k.metal(2600 * p, 0.4 / Math.sqrt(p), 0.5, 0.06, [1, 1.51, 2.31]);
 };
 
-// In use on the site. Key: the sound's id; `for`: what plays it (sound.js).
+// In use on the site. Key: the sound's id; `for`: what plays it (sound.js); smooth: its SMOOTHING style.
 export const IN_USE = {
-  shatter: { name: 'Shatter', for: 'Time out (the hourglass breaks)', fn: shatter(0.45) },
+  shatter: { name: 'Shatter', for: 'Time out (the hourglass breaks)', smooth: 'roomy', fn: shatter(0.45) },
   // About 40% slower than the first version and a little quieter (level 0.75).
-  ice: { name: 'Ice forming', for: 'Frozen pawns, Stalemate', dur: 2.5, level: 0.75, fn: ice(0.55) },
-  laser: { name: 'Laser zaps', for: 'Double check', fn: (k) => {
+  ice: { name: 'Ice forming', for: 'Frozen pawns, Stalemate', smooth: 'velvet', dur: 2.5, level: 0.75, fn: ice(0.55) },
+  laser: { name: 'Laser zaps', for: 'Double check', smooth: 'velvet', fn: (k) => {
     [0, 0.12].forEach((at) => k.tone('square', 1900, 0.2, 0.35, at, { fTo: 180, glide: 0.18, filters: [['lowpass', 4500]] }));
   } },
   // About 40% slower than the first version, same loudness.
-  chains: { name: 'Chains', for: 'Zugzwang', dur: 2, fn: (k) => {
+  chains: { name: 'Chains', for: 'Zugzwang', smooth: 'velvet', dur: 2, fn: (k) => {
     for (let i = 0; i < 9; i++) k.metal(k.R(1000, 1700), 0.22, k.R(0.25, 0.45), i * 0.085 + k.R(0, 0.04));
     k.metal(420, 0.8, 0.9, 0.87);
     k.noise(0.12, 0.04, 0.5, 0.87, [['bandpass', 1500, 1]]);
   } },
-  swish: { name: 'Swish and tap', for: 'En passant (in place of the capture click)', fn: (k) => {
+  swish: { name: 'Swish and tap', for: 'En passant (in place of the capture click)', smooth: 'velvet', fn: (k) => {
     k.noise(0.22, 0, 0.7, 0, [['bandpass', 700, 1.5, 4200, 0.2]], 0.1);
     k.tone('sine', 240, 0.08, 0.5, 0.22, { fTo: 160 });
     k.noise(0.03, 0.008, 0.3, 0.22, [['lowpass', 1500]]);
@@ -141,23 +190,23 @@ export const IN_USE = {
       k.tone('sine', f, 0.05, k.R(0.3, 0.6), at, { fTo: f * 2.2, glide: 0.035, attack: 0.002 });
     }
   } },
-  thunder: { name: 'Close thunder', for: 'Upset on time', dur: 2.8, fn: (k) => {
+  thunder: { name: 'Close thunder', for: 'Upset on time', smooth: 'roomy', dur: 2.8, fn: (k) => {
     for (let i = 0; i < 16; i++) k.noise(0.012, 0.004, k.R(0.4, 0.9), k.R(0, 0.12), [['highpass', 2500]]);
     k.noise(0.18, 0.04, 1.8, 0.1, [['lowpass', 2500]]);
     k.tone('sine', 60, 0.6, 1.4, 0.1, { fTo: 35 });
     k.noise(2.3, 0.7, 2.4, 0.15, [['lowpass', 200, 1, null, 0.2, [1.8, 60]]], 0.08);
   } },
-  queenSac: { name: 'Fire roar', for: 'Queen sac', dur: 2.2, fn: (k) => {
+  queenSac: { name: 'Fire roar', for: 'Queen sac', smooth: 'velvet', dur: 2.2, fn: (k) => {
     k.tone('sine', 85, 0.7, 1.3, 0, { fTo: 32, glide: 0.6 });
     k.noise(0.25, 0.06, 1.0, 0, [['lowpass', 600]]);
     k.noise(1.6, 0, 0.6, 0.02, [['bandpass', 500, 0.8, 1400, 0.3, [6, 250]]], 0.15);
     k.noise(1.0, 0, 0.45, 0.28, [['bandpass', 900, 0.8, 300, 0.9]], 0.1);
     for (let i = 0; i < 30; i++) k.noise(0.01, 0.003, k.R(0.2, 0.55), k.R(0.05, 1.7), [['highpass', 2500]]);
   } },
-  // Many times a game, so short and a little quieter than the rare ones (level 0.7).
-  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', dur: 0.9, level: 0.7, fn: sword(0.55) },
+  // Many times a game, so short and quieter than the rare ones (level 0.45).
+  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', smooth: 'roomy', dur: 0.9, level: 0.45, fn: sword(0.55) },
   // A recording (a file, not synthesized): “Pig grunt” by erdie, CC BY 3.0, Wikimedia Commons. Played at level 0.55.
-  pig: { name: 'Pig grunt', for: 'Pigs on the 7th', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
+  pig: { name: 'Pig grunt', for: 'Pigs on the 7th', smooth: 'velvet', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
 
 // Ideas, not on the site yet: two takes on each.

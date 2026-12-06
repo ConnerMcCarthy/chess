@@ -17,7 +17,9 @@
   .row .txt { flex: 1; }
   .tag { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 8px; margin-left: 6px; vertical-align: 2px; }
   .common { background: #23402f; color: #8fe0a8; } .rare { background: #2b3a5c; color: #9cc0ff; } .legendary { background: #4a3214; color: #ffc46b; }
+  select { font: 15px system-ui; padding: 6px 8px; border-radius: 8px; background: #141b27; color: #dfe7f3; border: 1px solid #2b3a5c; }
   button { font: 700 15px system-ui; padding: 10px 18px; border-radius: 10px; border: 0; background: #ffd36b; color: #231303; cursor: pointer; flex: none; }
+  button.alt { background: #2b3a5c; color: #dfe7f3; }
   button:active { transform: scale(0.96); }
   .vol { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; color: #9fb3d1; }
   footer { margin-top: 26px; font-size: 13px; color: #7d8ca3; }
@@ -26,12 +28,22 @@
 <body>
 <main>
   <h1>Sound test</h1>
-  <p class="lead">Every sound here is made in the browser (no files), from the same code the site uses.</p>
+  <p class="lead">Every sound here but the pig grunt is made in the browser, from the same code the site uses.</p>
   <label class="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+  <label class="vol">Smoothing <select id="smooth"></select></label>
+  <p class="lead" style="font-size:14px">Smoothing: “As on the site” plays each sound with its own style. Pick another to try one style on every Play button in In use and Ideas.</p>
 
   <h2>In use</h2>
   <p class="lead">What plays on the site and the stream now.</p>
   <div id="inuse"></div>
+
+  <h2>Move sound: Velvet, modulated</h2>
+  <p class="lead">The piece move sound (Velvet, the default) with one thing changed at a time. Smoothing doesn't apply here.</p>
+  <div id="moves"></div>
+
+  <h2>Capture sound: spacing</h2>
+  <p class="lead">The capture is two hits: the piece lands, then knocks the taken piece. These spread them apart for more of a “cha-chunk”. Velvet with the longer ring.</p>
+  <div id="captures"></div>
 
   <h2>Ideas</h2>
   <p class="lead">Not on the site yet: two takes on each. Tell Claude which ones you like by name.</p>
