@@ -152,22 +152,29 @@ export function playMoveSound(kind) {
 // Effect sounds (fx-sounds.js IN_USE): rendered once each, after the first click.
 const fxBufs = new Map();   // id -> AudioBuffer | Promise
 function fxBuffer(id) {
-  if (!fxBufs.has(id)) fxBufs.set(id, renderFx(ctx.sampleRate, IN_USE[id]).then((b) => (fxBufs.set(id, b), b)).catch(() => { fxBufs.delete(id); return null; }));
+  if (!fxBufs.has(id)) {
+    const r = IN_USE[id];
+    const make = r.file ? fetch(r.file).then((x) => x.arrayBuffer()).then((a) => ctx.decodeAudioData(a)) : renderFx(ctx.sampleRate, r);   // a recording, or synthesized
+    fxBufs.set(id, make.then((b) => (fxBufs.set(id, b), b)).catch(() => { fxBufs.delete(id); return null; }));
+  }
   return fxBufs.get(id);
 }
 export function playFx(id) {
   if (sound.set === 'off' || !ctx || ctx.state !== 'running' || !IN_USE[id]) return;
   const b = fxBuffer(id);
-  if (b instanceof Promise) { b.then((buf) => buf && playNow(buf)); return; }   // first time: play once it's ready
-  playNow(b);
+  const level = IN_USE[id].file ? IN_USE[id].level ?? 1 : 1;   // synthesized sounds have their level built in
+  if (b instanceof Promise) { b.then((buf) => buf && playNow(buf, level)); return; }   // first time: play once it's ready
+  playNow(b, level);
 }
-function playNow(buf) {
+function playNow(buf, level = 1) {
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const g = ctx.createGain(); g.gain.value = sound.volume;
+  const g = ctx.createGain(); g.gain.value = sound.volume * level;
   src.connect(g).connect(ctx.destination);
   src.start();
 }
 // Which effect plays which sound.
+// (Also: the shatter on time out, the swish for en passant, Fire roar for a queen sac, the pig grunt for pigs on
+// the 7th and the sword for a check: see withMoveSounds.)
 const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder' };
 
 // Wrap an Effects instance so each move's events (move, capture, castle, ...) produce one sound.
@@ -175,9 +182,15 @@ const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwa
 export function withMoveSounds(fx) {
   fx.onSound = (kind) => { if (kind === 'shatter') playFx('shatter'); };
   const play = fx.play.bind(fx);
-  let pending = null;
+  let pending = null, checkPending = null;
   fx.play = (ev) => {
     if (FX_SOUND[ev.type]) playFx(FX_SOUND[ev.type]);
+    if (ev.type === 'doubledRooks' && ev.line === 'seventh') playFx('pig');
+    // Check: the sword, unless the same move is a double check (the laser zaps play instead).
+    if (ev.type === 'check' || ev.type === 'doublecheck') {
+      if (!checkPending) { checkPending = new Set(); queueMicrotask(() => { const c = checkPending; checkPending = null; if (c.has('check') && !c.has('doublecheck')) playFx('check'); }); }
+      checkPending.add(ev.type);
+    }
     if (ev.type === 'sacrifice' && ev.piece === 'q') playFx('queenSac');
     if (['move', 'capture', 'castle'].includes(ev.type)) {
       if (!pending) {

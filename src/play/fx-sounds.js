@@ -145,6 +145,13 @@ export const IN_USE = {
     k.noise(1.0, 0, 0.45, 0.28, [['bandpass', 900, 0.8, 300, 0.9]], 0.1);
     for (let i = 0; i < 30; i++) k.noise(0.01, 0.003, k.R(0.2, 0.55), k.R(0.05, 1.7), [['highpass', 2500]]);
   } },
+  // Many times a game, so short and a little quieter than the rare ones (level 0.7).
+  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', dur: 0.7, level: 0.7, fn: (k) => {
+    k.noise(0.18, 0, 0.6, 0, [['bandpass', 2500, 4, 7000, 0.15]], 0.04);
+    k.metal(2600, 0.4, 0.5, 0.06, [1, 1.51, 2.31]);
+  } },
+  // A recording (a file, not synthesized): “Pig grunt” by erdie, CC BY 3.0, Wikimedia Commons. Played at level 0.55.
+  pig: { name: 'Pig grunt', for: 'Pigs on the 7th', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
 
 // Ideas, not on the site yet: two takes on each.
@@ -159,26 +166,4 @@ export const CANDIDATES = [
     for (let i = 0; i < 8; i++) k.noise(0.015, 0.003, k.R(4, 8), k.R(0.01, 0.25), [['bandpass', k.R(3000, 7000), 30]]);
     k.tone('sine', 1500, 0.7, 0.55, 0.28, { fTo: 420, glide: 0.65, attack: 0.03, vibrato: [7, 25] });
   } },
-  // Check: many times a game, so short and a little quieter than the rare ones.
-  { name: 'Check A: bell', for: 'Check', tier: 'common', pct: 'most games', note: 'A single small bell ding, short and clean.', dur: 0.8, level: 0.7, fn: (k) => {
-    k.metal(1320, 0.6, 1, 0, [1, 2.76, 5.4]);
-    k.noise(0.01, 0.003, 0.3, 0, [['highpass', 3000]]);
-  } },
-  { name: 'Check B: sword', for: 'Check', tier: 'common', pct: 'most games', note: 'A quick blade “shing”, as if drawn at the king.', dur: 0.7, level: 0.7, fn: (k) => {
-    k.noise(0.18, 0, 0.6, 0, [['bandpass', 2500, 4, 7000, 0.15]], 0.04);
-    k.metal(2600, 0.4, 0.5, 0.06, [1, 1.51, 2.31]);
-  } },
-  { name: 'Check C: alert', for: 'Check', tier: 'common', pct: 'most games', note: 'Two quick rising beeps, a soft warning.', dur: 0.5, level: 0.6, fn: (k) => {
-    k.tone('triangle', 880, 0.07, 0.8, 0, { attack: 0.005 });
-    k.tone('triangle', 1175, 0.1, 0.8, 0.09, { attack: 0.005 });
-  } },
-  { name: 'Check D: thump', for: 'Check', tier: 'common', pct: 'most games', note: 'A low, tense drum hit: weight rather than ring.', dur: 0.6, level: 0.75, fn: (k) => {
-    k.tone('sine', 110, 0.3, 1, 0, { fTo: 60, glide: 0.2, attack: 0.002 });
-    k.noise(0.05, 0.015, 0.4, 0, [['lowpass', 800]]);
-  } },
-  // Pigs on the 7th: real recordings (files in /assets/sounds/), from Wikimedia Commons.
-  { name: 'Pigs A: two oinks', for: 'Pigs on the 7th', tier: 'rare', pct: '2.5%', file: '/assets/sounds/pig-oinks.mp3', note: 'Two farm-pig oinks. “Mudchute pig” 1 and 2 by Secretlondon, CC BY-SA 3.0.' },
-  { name: 'Pigs B: grunt', for: 'Pigs on the 7th', tier: 'rare', pct: '2.5%', file: '/assets/sounds/pig-grunt.mp3', note: 'A deep pig grunt. “Pig grunt” by erdie, CC BY 3.0.' },
-  { name: 'Pigs C: piglet squeal', for: 'Pigs on the 7th', tier: 'rare', pct: '2.5%', file: '/assets/sounds/pig-squeal.mp3', note: 'A squealing piglet. By Foleyhaven, CC0 (free, no credit needed).' },
-  { name: 'Pigs D: quick snorts', for: 'Pigs on the 7th', tier: 'rare', pct: '2.5%', file: '/assets/sounds/pig-snorts.mp3', note: 'Two short snorty oinks. “Mudchute pig 3” by Secretlondon, CC BY-SA 3.0.' },
 ];
