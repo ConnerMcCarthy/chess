@@ -1,9 +1,9 @@
 // Tactic Bingo overlay (OBS browser source). Follows the game you're playing or watching on the site (through the
 // status relay, like the status overlay) or a Lichess TV channel, streams it from Lichess, and spots tactics with
-// the same detector as the board effects. The card is kept in localStorage, so reloading OBS keeps tonight's marks.
+// the same detector as the board effects. The card is kept in localStorage, so reloading OBS keeps today's marks.
 import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen } from './events.js';
-import { SQUARES, SQUARE_BY_ID, LINES, squaresFor, lineState, dealCard } from './bingo-core.js';
+import { SQUARE_BY_ID, LINES, CARD_SIZE, squaresFor, lineState, dealCard } from './bingo-core.js';
 
 const LICHESS = 'https://lichess.org';
 const params0 = new URLSearchParams(location.hash.slice(1));
@@ -11,7 +11,7 @@ const embed = __PUBLIC__ || params0.get('embed') === '1';   // public site: only
 const STORE = embed ? 'chess-bingo-site-v1' : 'chess-bingo-v1';
 // big=1 (the Stream setup page): bigger square names for a stream, without the move and player under them.
 if (params0.get('big') === '1') document.body.classList.add('big');
-const STALE_MS = 10 * 60 * 60 * 1000;   // no new mark for 10 hours: a new night, a new card
+const DAY_MS = 24 * 60 * 60 * 1000;     // 24 hours after today's count started: a new day, a new card, count from 0
 
 const params = new URLSearchParams(location.search);
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) params.set(k, v);
@@ -22,12 +22,15 @@ const grid = $('#grid'), card = $('#card'), toastEl = $('#toast'), bigEl = $('#b
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- the card ----------
-function newState(resetId = null, total = 0) { return { resetId, order: dealCard(), hits: {}, lines: [], at: Date.now(), total }; }
+function newState(resetId = null, total = 0, since = Date.now()) { return { resetId, order: dealCard(), hits: {}, lines: [], at: Date.now(), total, since }; }
 function loadState() {
   if (demo) return newState();
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (s?.order?.length === SQUARES.length && s.order.every((id) => SQUARE_BY_ID[id]) && Date.now() - (s.at || 0) < STALE_MS) return s;
+    if (s?.order?.length === CARD_SIZE && s.order.every((id) => SQUARE_BY_ID[id])) {
+      s.since ||= Date.now();   // a card saved before the 24-hour day: its day starts now
+      if (Date.now() - s.since < DAY_MS) return s;
+    }
   } catch { /* fall through */ }
   return newState();
 }
@@ -46,12 +49,12 @@ function renderCard() {
   renderFooter();
 }
 function renderFooter() {
-  const n = Object.keys(state.hits).length;
+  const n = state.order.filter((id) => state.hits[id]).length;
   const { done, toGo } = lineState((i) => !!state.hits[state.order[i]]);
-  $('#progress').innerHTML = n === SQUARES.length ? '<b>BLACKOUT!</b> Every square' :
+  $('#progress').innerHTML = n === CARD_SIZE ? '<b>BLACKOUT!</b> Every square' :
     `<b>${n}</b>/16 marked · <b>${toGo}</b> to ${done.length ? 'the next line' : 'a line'}`;
   const total = state.total || 0;
-  $('#bingos').textContent = total ? `${total} BINGO${total > 1 ? 'S' : ''} TONIGHT` : '';
+  $('#bingos').textContent = total ? `${total} BINGO${total > 1 ? 'S' : ''} TODAY` : '';
 }
 const cellEl = (id) => grid.querySelector(`.cell[data-id="${id}"]`);
 
@@ -63,6 +66,7 @@ let dealing = false;
 const held = [];
 function mark(ids, where) {
   if (dealing) { if (ids.length) held.push([ids, where]); return; }
+  ids = ids.filter((id) => state.order.includes(id));   // squares not on this card don't count
   const fresh = [];
   for (const id of ids) {
     const h = state.hits[id];
@@ -100,7 +104,7 @@ function nextToast() {
   setTimeout(() => { toastEl.classList.remove('show'); setTimeout(() => { toasting = false; nextToast(); }, 350); }, 2400);
 }
 function celebrate(lineIdxs) {
-  const blackout = Object.keys(state.hits).length === SQUARES.length;
+  const blackout = state.order.every((id) => state.hits[id]);
   const cells = [...new Set(lineIdxs.flatMap((l) => LINES[l]))];
   cells.forEach((i, k) => setTimeout(() => {
     const el = grid.querySelector(`.cell[data-i="${i}"]`);
@@ -118,11 +122,12 @@ function resetCard(resetId) {
   save();
   renderCard();
 }
-// After a BINGO: the old squares flip away and a fresh shuffled card flips in. Tonight's bingo count carries over.
-function dealNewCard() {
+// After a BINGO: the old squares flip away and a fresh shuffled card flips in. Today's bingo count carries over
+// (newDay: a fresh count too).
+function dealNewCard(newDay = false) {
   grid.classList.add('out');
   setTimeout(() => {
-    state = newState(state.resetId, state.total);
+    state = newDay ? newState(state.resetId) : newState(state.resetId, state.total, state.since);
     save();
     renderCard();
     grid.classList.remove('out'); grid.classList.add('in');
@@ -133,6 +138,13 @@ function dealNewCard() {
     }, 900);
   }, 550);
 }
+// A new day: 24 hours after today's count started, a fresh card and the count back to 0. Checked every minute,
+// because the stream's page can stay open for days.
+setInterval(() => {
+  if (demo || dealing || Date.now() - (state.since || 0) < DAY_MS) return;
+  dealing = true;
+  dealNewCard(true);
+}, 60 * 1000);
 
 // ---------- confetti (stage coordinates: 600 x 680, canvas has 60px of room on every side) ----------
 const cv = $('#fx'), g = cv.getContext('2d');
@@ -290,7 +302,7 @@ if (demo) {
   es.onmessage = (e) => {
     let s; try { s = JSON.parse(e.data); } catch { return; }
     if (s.bingo && s.bingo !== state.resetId) {
-      // "New card" on the site. The first time we hear of a reset id, just remember it (don't wipe tonight's card).
+      // "New card" on the site. The first time we hear of a reset id, just remember it (don't wipe today's card).
       if (state.resetId) resetCard(s.bingo); else { state.resetId = s.bingo; save(); }
     }
     if ((s.state === 'playing' || s.state === 'watching') && s.game) follow(s.game);

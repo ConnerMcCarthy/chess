@@ -90,6 +90,7 @@ export class WatchView {
     this.players = { white: {}, black: {} };
     this.clock = null;           // { wc, bc (seconds), at }
     this.tc = null;              // { limit, increment } in seconds, when Lichess says
+    this.incSeen = false;        // a clock went up after a move: the game has increment (the TV feed doesn't say)
     this.status = 'started';
     this.winner = null;
     this.variant = this.source.tv === 'kingOfTheHill' ? 'kingOfTheHill' : 'standard';
@@ -222,7 +223,10 @@ export class WatchView {
   update(d) {
     // A move after a guessed time out: the guess was wrong (just lag), so the game is back on.
     if (this.guessed && d.lm && d.fen !== this.fen) { this.guessed = false; this.status = 'started'; this.winner = null; }
-    if (typeof d.wc === 'number') this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
+    if (typeof d.wc === 'number') {
+      if (this.clock && (d.wc > this.clock.wc + 0.05 || d.bc > this.clock.bc + 0.05)) this.incSeen = true;
+      this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
+    }
     // Effects only for a move played on the board as shown (not a jump to a later position, e.g. a TV switch).
     const effects = !!this.fen && !!d.lm && d.fen !== this.fen && followsFrom(this.fen, d.fen.includes(' ') ? d.fen : `${d.fen} w`, d.lm);
     this.setPosition(d.fen, d.lm, effects);
@@ -266,6 +270,8 @@ export class WatchView {
       let squares = [];
       try { squares = [...new Set(new Chess(withoutCastling(fen)).moves({ verbose: true }).map((m) => m.to))]; } catch { /* no squares then */ }
       this.fx.play({ type: 'zugzwang', color: turn, square: kingSquare(fen, turn), squares, sub: `${turn === 'w' ? 'WHITE' : 'BLACK'} MUST MOVE` });
+      const who = this.players[turn === 'w' ? 'white' : 'black']?.name;
+      announce({ events: [{ type: 'zugzwang' }], where: who ? `${who} must move` : 'Must move', speed: this.speed, gameId: id });
     }).catch(() => {});
   }
 
@@ -277,7 +283,10 @@ export class WatchView {
     upsetCheck(`${fen.split(' ')[0]} ${flagged} - - 0 1`, flagged).then((u) => {
       if (!u || this.gameId !== id || this.fen !== fen || this.status !== 'outoftime' || !this.fx) return;
       this.upsetTimer = setTimeout(() => {
-        if (this.gameId === id && this.status === 'outoftime') this.fx.play({ type: 'upset', winner, square: kingSquare(fen, flagged), sub: u.sub });
+        if (this.gameId !== id || this.status !== 'outoftime') return;
+        this.fx.play({ type: 'upset', winner, square: kingSquare(fen, flagged), sub: u.sub });
+        const who = this.players[flagged === 'w' ? 'white' : 'black']?.name;
+        announce({ events: [{ type: 'upset' }], where: `${who ? `${who} was` : 'Was'} ${u.sub.replace(/^(WHITE|BLACK) WAS /, '')}`, speed: this.speed, gameId: id });
       }, Math.max(0, 3600 - (performance.now() - at)));   // after the time-out banner has had its moment
     }).catch(() => {});
   }
@@ -305,11 +314,13 @@ export class WatchView {
     if (this.guessed) {
       // Lichess confirms (or corrects) a guessed time out: take its result, without replaying the animation.
       this.guessed = false; this.status = status; this.winner = winner || null;
+      this.markWinner();
       return;
     }
     if (this.status !== 'started') return;
     this.status = status;
     this.winner = winner || null;
+    this.markWinner();
     if (!this.fx) return;
     this.fx.lowTime = 0;
     if (status === 'mate' || status === 'stalemate') return;  // shown from the position
@@ -330,10 +341,13 @@ export class WatchView {
     if (status === 'resign') {
       const loser = w === 'w' ? 'b' : 'w';
       this.fx.play({ type: 'resign', winner: w, square: w && this.fen ? kingSquare(this.fen, loser) : null, sub });
+      const who = this.players[loser === 'w' ? 'white' : 'black']?.name;
+      announce({ events: [{ type: 'resign' }], where: who ? `${who} resigned` : 'Resigned', speed: this.speed, gameId: this.gameId });
       return;
     }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
-    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(status === 'resign' && { sub }) });
+    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(status === 'resign' && { sub }), ...(this.fen && { kings: [kingSquare(this.fen, 'w'), kingSquare(this.fen, 'b')] }) });
+    if (status === 'draw') announce({ events: [{ type: 'draw' }], where: 'Drawn', speed: this.speed, gameId: this.gameId });
   }
 
   click(e) {
@@ -357,6 +371,14 @@ export class WatchView {
     const base = (color === 'white' ? this.clock.wc : this.clock.bc) * 1000;
     const running = this.clockRunning(color);
     return running ? base - (performance.now() - this.clock.at) : base;
+  }
+
+  // The winner's name goes green once the game is over (and back to normal when the next game starts).
+  markWinner() {
+    const bottom = this.orientation, top = bottom === 'white' ? 'black' : 'white';
+    for (const [pos, color] of [['top', top], ['bottom', bottom]]) {
+      this.root.querySelector(`.player.${pos}`)?.classList.toggle('won', this.status !== 'started' && !!this.winner && this.winner === color);
+    }
   }
 
   playerHtml(color) {
@@ -394,7 +416,14 @@ export class WatchView {
       // Off once the game is over: an end message, a finished position, a king on the hill or a flag at 0:00.
       const flagged = (this.clockMs(this.turn()) ?? 1) <= 0;
       const live = this.status === 'started' && !!this.lastMove && !this.over && !this.hillShown && !flagged;
-      this.fx.lowTime = live ? watchLowLevel(this.clockMs('white'), this.clockMs('black'), this.turn(), speed) : 0;
+      this.fx.lowTime = live ? watchLowLevel(this.clockMs('white'), this.clockMs('black'), this.turn(), speed, this.tc?.increment ?? (this.incSeen ? 1 : 0)) : 0;
+      // Time scramble: both clocks under the low-clock line (5s in bullet), once a game.
+      const wMs = this.clockMs('white'), bMs = this.clockMs('black');
+      if (live && !this.seen.scramble && wMs != null && bMs != null && wMs > 0 && bMs > 0 && Math.max(wMs, bMs) <= low) {
+        this.seen.scramble = true;
+        this.fx.play({ type: 'scramble', sub: `${fmtClock(wMs)} – ${fmtClock(bMs)}` });
+        announce({ events: [{ type: 'scramble' }], where: 'Both clocks low', speed, gameId: this.gameId });
+      }
     }
   }
 
@@ -405,6 +434,7 @@ export class WatchView {
     const bottom = this.orientation, top = bottom === 'white' ? 'black' : 'white';
     this.root.querySelector('.player.top').innerHTML = this.playerHtml(top);
     this.root.querySelector('.player.bottom').innerHTML = this.playerHtml(bottom);
+    this.markWinner();
     this.renderClocks();
 
     const src = this.source.tv ? `Lichess TV · ${esc(TV_NAMES[this.source.tv] || this.source.tv)} · live` : 'Watching · 3 moves behind (Lichess delays other people\'s live games)';

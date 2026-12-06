@@ -1,8 +1,8 @@
 // Pure game logic: turns a Lichess stream update into visual events.
 // No DOM here, so it can be tested in Node.
 
-import { attackersOf, attacks, detectTactics, mateKind } from './tactics.js';
-import { doubledRooks, frozenPawns, detectSacrifice } from './moments.js';
+import { attackersOf, attacks, detectTactics, mateKind, removedDefender, counterattack } from './tactics.js';
+import { doubledRooks, frozenPawns, detectSacrifice, detectQueenSac, tripledPawns, endgameKind } from './moments.js';
 
 const FILES = 'abcdefgh';
 
@@ -132,6 +132,9 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
       events.push({ type: 'checkmate', square: ksq, winner: color, kind, ...(pawn && { pawn }), ...smother });
     } else if (game.inCheck()) {
       events.push({ type: 'check', square: kingSquare(fen, game.turn()), color });
+      // Castling with check: the rook lands giving check.
+      const c = events.find((e) => e.type === 'castle');
+      if (c) events.push({ type: 'castleCheck', rook: c.rookTo, king: kingSquare(fen, game.turn()), color });
     } else if (game.isStalemate()) {
       // The stalemated king and the empty or enemy squares around it that it can't go to (for the effect).
       const ksq = kingSquare(fen, game.turn()), after = boardFromFen(fen), kf = FILES.indexOf(ksq[0]), kr = Number(ksq[1]);
@@ -148,6 +151,8 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
   if (!mate && !castled) {
     try { events.push(...detectTactics(boardFromFen(fen), to, { before, from })); } catch { /* ignore */ }
     try { const pa = pinAttack(fen, to, Chess); if (pa) events.push(pa); } catch { /* ignore */ }
+    try { const rd = removedDefender(before, boardFromFen(fen), to, color); if (rd) events.push(rd); } catch { /* ignore */ }
+    try { if (kind === 'p') { const ca = counterattack(before, boardFromFen(fen), from, to, color); if (ca) events.push(ca); } } catch { /* ignore */ }
   }
 
   // Bigger moments (see moments.js). Pushed last: their banners matter more than a tactic's.
@@ -158,7 +163,15 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
       const frozen = frozenPawns(after);
       if (frozen && !frozenPawns(before) && !events.some((e) => e.type === 'stalemate')) events.push({ type: 'frozen', squares: frozen, color });
     } catch { /* ignore */ }
-    try { const sac = detectSacrifice(earlier, prevFen, fen, lm); if (sac) events.push(sac); } catch { /* ignore */ }
+    try { const sac = detectSacrifice(earlier, prevFen, fen, lm) || detectQueenSac(earlier, prevFen, fen, lm); if (sac) events.push(sac); } catch { /* ignore */ }
+    try { const tp = tripledPawns(before, after); if (tp) events.push(tp); } catch { /* ignore */ }
+  }
+  // A new kind of endgame (rooks only, queens only, bishop against knight, or too little to mate), not after mate.
+  if (!mate && !events.some((e) => e.type === 'stalemate')) {
+    try {
+      const now = endgameKind(boardFromFen(fen));
+      if (now && now.kind !== endgameKind(before)?.kind) events.push({ type: 'endgame', ...now });
+    } catch { /* ignore */ }
   }
   return events;
 }
@@ -259,8 +272,11 @@ export function positionOver(fen, Chess, { turnKnown = true } = {}) {
 
 // Watching someone else's game: in the fast speeds the pulse would flick on and off with every move, so it waits
 // until both players are low (3s UltraBullet, 5s bullet) and then stays on. Slower speeds follow the side to move.
+// Bullet with increment: never. The increment keeps lifting the clocks back over the line, so it flickers.
 const BOTH_LOW = { ultraBullet: 3000, bullet: 5000 };
-export function watchLowLevel(wMs, bMs, toMove, speed) {
+export const noLowPulse = (speed, increment) => (speed === 'bullet' || speed === 'ultraBullet') && increment > 0;
+export function watchLowLevel(wMs, bMs, toMove, speed, increment = 0) {
+  if (noLowPulse(speed, increment)) return 0;
   const both = BOTH_LOW[speed];
   if (both) return wMs != null && bMs != null && Math.max(wMs, bMs) <= both ? lowTimeLevel(Math.min(wMs, bMs), both) : 0;
   return lowTimeLevel(toMove === 'white' ? wMs : bMs, lowClockMs(speed));

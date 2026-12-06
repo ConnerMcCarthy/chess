@@ -8,7 +8,7 @@ import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS, startSound } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
-import { SQUARES, squaresFor, tacticKeys } from '../bingo-core.js';
+import { SQUARES, NOT_MOVES, squaresFor, tacticKeys } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
 import { PIECE_SETS, BOARDS, pieceSet, boardTheme, pieceUrl, setLook, applyLook } from './look.js';
 
@@ -118,7 +118,7 @@ function renderStream() {
     <div class="row2"><button class="ghost small" data-stream="new">New link</button><button class="ghost small" data-stream="off">Turn off</button></div>
     <hr>
     <b>Tactic Bingo</b>
-    <p class="fine">A 4×4 card of tactics that light up the first time each one happens in the game you're playing or watching here, with a BINGO! for every full line, then a fresh card. Browser source about 600 × 680. <b>New card</b> starts over, including tonight's bingo count.</p>
+    <p class="fine">A 4×4 card of tactics that light up the first time each one happens in the game you're playing or watching here, with a BINGO! for every full line, then a fresh card. Browser source about 600 × 680. <b>New card</b> starts over, including today's bingo count. The count and card also start fresh every 24 hours.</p>
     <input id="bingo-url" readonly value="${esc(bingoUrl())}">
     <div class="row2"><button class="primary small" data-stream="bingo-copy">Copy link</button><button class="ghost small" data-stream="bingo-new">New card</button><a class="small" href="/overlay/bingo/#demo=1" target="_blank" rel="noopener">Preview</a></div>
     <details class="tally" data-stream="tally"><summary>Tactic counts</summary><div id="tally-box" class="fine">Loading…</div></details>`
@@ -139,7 +139,7 @@ streamPanel.addEventListener('click', async (e) => {
   if (act === 'off') disableStatus();
   if (act === 'new') { if (!confirm('Make a new link? The old one stops working, so you\'ll need to paste the new one into OBS.')) return; disableStatus(); enableStatus(); tickStatus(); }
   if (act === 'bingo-new') {
-    if (!confirm('Start a new bingo card? Tonight\'s marks are cleared.')) return;
+    if (!confirm('Start a new bingo card? Today\'s marks are cleared.')) return;
     bingoId(true); tickStatus();
     b.textContent = 'New card sent'; setTimeout(() => (b.textContent = 'New card'), 1500);
     return;
@@ -392,7 +392,17 @@ function wakeStreamControls() {
 function renderStreamPill() {
   const el = app.querySelector('.stream-pill .what');
   const tv = watch?.source?.tv;
-  if (el && tv) el.textContent = TV_NAMES[tv] || tv;
+  if (!el || !tv) return;
+  const name = TV_NAMES[tv] || tv;
+  // Lichess TV's speed channels follow the top-rated game being played at that speed.
+  const text = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'].includes(tv) ? `World’s Best ${name} Players` : name;
+  if (el.textContent === text) return;
+  el.textContent = text;
+  // Shrink the text to fit the space above the board.
+  const box = el.closest('.stream-pill'), pill = el.closest('.pill');
+  box.style.fontSize = '';
+  const room = box.clientWidth - 20;
+  if (pill.offsetWidth > room) box.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(box).fontSize) * room / pill.offsetWidth)}px`;
 }
 
 // ---------- Stream control (#/live, private site): the stream server's Go live / Stop / key ----------
@@ -528,7 +538,7 @@ addEventListener('chess-live', (e) => {
   const { events, where, speed, gameId, demo } = e.detail;
   bingoFrame?.contentWindow?.postMessage({ type: 'bingo', events, where, live: true }, location.origin);
   if (demo) return;
-  const isMove = !(events.length === 1 && events[0].type === 'timeout');
+  const isMove = !events.every((ev) => NOT_MOVES.has(ev.type));
   if (isMove && gameId && gameId !== countedGame) { countedGame = gameId; recorder.record(speed, { games: 1 }); }
   recorder.record(speed, { ids: squaresFor(events), all: tacticKeys(events), moves: isMove ? 1 : 0 });
 });

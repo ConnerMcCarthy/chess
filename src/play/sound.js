@@ -74,6 +74,7 @@ export const startSound = unlock;
 // Load or render the current set's two sounds ahead of time.
 function prepare() {
   if (!ctx || sound.set === 'off') return;
+  if (!shatterBuf) shatterBuf = renderShatter().then((b) => (shatterBuf = b)).catch(() => (shatterBuf = null));
   for (const kind of ['move', 'capture']) getBuffer(sound.set, kind);
 }
 
@@ -146,9 +147,57 @@ export function playMoveSound(kind) {
   }
 }
 
+// Glass shattering, for the time-out hourglass: a sharp crack, then a spray of high, quickly fading tinkles.
+// Rendered once (same for every sound set) and played whenever the effect calls for it.
+let shatterBuf = null;
+async function renderShatter() {
+  const rate = ctx.sampleRate, len = Math.ceil(rate * 1.1);
+  const off = new OfflineAudioContext(1, len, rate);
+  const out = off.createGain(); out.gain.value = 1; out.connect(off.destination);
+  const noise = (dur, decay) => {
+    const n = Math.ceil(rate * dur), b = off.createBuffer(1, n, rate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * decay));
+    return b;
+  };
+  // The crack: a bright burst of noise.
+  const crack = off.createBufferSource(); crack.buffer = noise(0.25, 0.04);
+  const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+  const cg = off.createGain(); cg.gain.value = 0.9;
+  crack.connect(hp).connect(cg).connect(out); crack.start(0);
+  // A low thump under it.
+  const thump = off.createBufferSource(); thump.buffer = noise(0.15, 0.03);
+  const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
+  const tg = off.createGain(); tg.gain.value = 1.4;
+  thump.connect(lp).connect(tg).connect(out); thump.start(0);
+  // Shards: short ringing pings at random high pitches, thinning out.
+  for (let i = 0; i < 26; i++) {
+    const at = 0.01 + Math.pow(Math.random(), 1.8) * 0.75;
+    const src = off.createBufferSource(); src.buffer = noise(0.02, 0.003);
+    const bp = off.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500 + Math.random() * 5500; bp.Q.value = 25 + Math.random() * 30;
+    const g = off.createGain(); g.gain.value = (0.6 + Math.random() * 0.8) * (1 - at) * 12;
+    src.connect(bp).connect(g).connect(out); src.start(at);
+  }
+  const buf = await off.startRendering();
+  const d = buf.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak) for (let i = 0; i < d.length; i++) d[i] *= 0.6 / peak;
+  return buf;
+}
+export function playShatter() {
+  if (sound.set === 'off' || !ctx || ctx.state !== 'running') return;
+  if (!shatterBuf) { shatterBuf = renderShatter().then((b) => (shatterBuf = b)).catch(() => (shatterBuf = null)); return; }
+  if (shatterBuf instanceof Promise) return;
+  const src = ctx.createBufferSource(); src.buffer = shatterBuf;
+  const g = ctx.createGain(); g.gain.value = sound.volume;
+  src.connect(g).connect(ctx.destination);
+  src.start();
+}
+
 // Wrap an Effects instance so each move's events (move, capture, castle, ...) produce one sound.
 // A move's events arrive synchronously, so collect them and decide in a microtask.
 export function withMoveSounds(fx) {
+  fx.onSound = (kind) => { if (kind === 'shatter') playShatter(); };
   const play = fx.play.bind(fx);
   let pending = null;
   fx.play = (ev) => {

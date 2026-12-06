@@ -77,4 +77,21 @@ test('doubled rooks cooldown: the same side waits more than 6 own moves, no per-
   assert.deepEqual(b, [4, 20, 36, 52]);       // each side has its own cooldown
   assert.equal(fired.filter((e) => e.type === 'pin').length, 60);
   assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w' }], {}).length, 1);   // a new game starts over
+  // Frozen pawns: once a game, however often the structure locks again.
+  const s3 = {};
+  assert.equal(limitPerGame([{ type: 'frozen' }], s3).length, 1);
+  for (let i = 0; i < 30; i++) assert.equal(limitPerGame([{ type: 'frozen' }], s3).length, 0);
+  assert.equal(limitPerGame([{ type: 'frozen' }], {}).length, 1);
+  // Pigs on the seventh fire inside the cooldown, and restart it.
+  const s2 = {};
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w', line: 'file' }], s2).length, 1);
+  limitPerGame([], s2);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w', line: 'seventh' }], s2).length, 1);
+  limitPerGame([], s2);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w', line: 'file' }], s2).length, 0);
+  // ...but only once a game, for either side.
+  for (let i = 0; i < 20; i++) limitPerGame([], s2);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'w', line: 'seventh' }], s2).length, 0);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'b', line: 'seventh' }], s2).length, 0);
+  assert.equal(limitPerGame([{ type: 'doubledRooks', color: 'b', line: 'file' }], s2).length, 1);
 });

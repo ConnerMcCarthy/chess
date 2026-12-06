@@ -51,7 +51,7 @@ export function attackersOf(board, target, color) {
 }
 
 // Banner priority: events are returned lowest first, so the most important banner is played last and wins.
-const PRIORITY = { discovered: 1, pin: 2, fork: 3, skewer: 4, discoveredCheck: 5, doublecheck: 6, trappedQueen: 7, royalFork: 8, octopus: 9 };
+const PRIORITY = { discovered: 1, pin: 2, fork: 3, skewer: 4, discoveredCheck: 5, trapped: 6, queenTrade: 7, doublecheck: 8, trappedQueen: 9, royalFork: 10, octopus: 11 };
 const rank = (e) => PRIORITY[e.type === 'discovered' && e.check ? 'discoveredCheck' : e.type === 'fork' && e.royal ? 'royalFork' : e.type] || 0;
 
 // Events for the move that put the piece on `to` (it belongs to the side that just moved).
@@ -89,7 +89,12 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
         }
       }
       if (hit.size >= 2) {
-        const royal = [...hit].some((s) => t(s) === 'k') && [...hit].some((s) => t(s) === 'q');
+        let royal = [...hit].some((s) => t(s) === 'k') && [...hit].some((s) => t(s) === 'q');
+        // A queen checking the king while attacking the queen isn't a royal fork: the queens just come off.
+        if (royal && kind === 'q') {
+          royal = false;
+          events.push({ type: 'queenTrade', square: to, queen: [...hit].find((s) => t(s) === 'q'), king: [...hit].find((s) => t(s) === 'k'), color });
+        }
         events.push({ type: 'fork', square: to, targets: [...hit], color, piece: kind, royal });
       }
     }
@@ -133,7 +138,7 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
     }
   }
 
-  const trapped = trappedQueen(board, to, color, enemy);
+  const trapped = trappedQueen(board, to, color, enemy) || trappedPiece(board, to, color, enemy);
   if (trapped) events.push(trapped);
 
   // Discovered attacks: the move opened a line for another of our long-range pieces.
@@ -193,6 +198,81 @@ function trappedQueen(board, to, color, enemy) {
     if (s !== to) escapes.push(s);
   }
   return { type: 'trappedQueen', square: to, queen, escapes, color, piece: kind };
+}
+
+// Trapped rook, knight or bishop: a cheaper piece attacks it, nothing can take that attacker without losing
+// material, and every square it could run to loses it too (a cheaper piece hits the square, or it's attacked and
+// nobody covers it). Material is lost either way.
+function trappedPiece(board, to, color, enemy) {
+  const kind = typeOf(board[to]);
+  if (kind === 'k' || kind === 'q') return null;
+  const target = attacks(board, to).find((s) => board[s] && colorOf(board[s]) === enemy && ['r', 'n', 'b'].includes(typeOf(board[s])) && VALUE[typeOf(board[s])] > VALUE[kind]);
+  if (!target) return null;
+  const defended = attackersOf(board, to, color).length > 0;
+  // Anything can take the attacker: fine unless it's defended and the taker is worth more.
+  for (const s of attackersOf(board, to, enemy)) if (!defended || VALUE[typeOf(board[s])] <= VALUE[kind]) return null;
+  if (kind === 'b' || kind === 'r') for (const s of between(to, target)) if (canMoveTo(board, s, enemy)) return null;
+  const tv = VALUE[typeOf(board[target])];
+  const escapes = [];
+  for (const s of attacks(board, target)) {
+    if (board[s] && colorOf(board[s]) === enemy) continue;
+    if (board[s] && VALUE[typeOf(board[s])] >= tv) return null;   // it can take something worth as much: not lost
+    const after = { ...board };
+    delete after[target];
+    after[s] = board[target];
+    const hitters = attackersOf(after, s, color);
+    const covered = attackersOf(after, s, enemy).length > 0;
+    const lost = hitters.some((h) => VALUE[typeOf(after[h])] < tv || !covered);
+    if (!lost) return null;
+    if (s !== to) escapes.push(s);
+  }
+  return { type: 'trapped', square: to, target, trapped: typeOf(board[target]), escapes, color, piece: kind };
+}
+
+// Removing the defender: the capture on `to` took the only defender of another enemy piece (a knight or more),
+// which we attack and nobody defends now.
+export function removedDefender(before, after, to, color) {
+  const victim = before[to];
+  if (!victim || colorOf(victim) === color || typeOf(victim) === 'k') return null;
+  const enemy = colorOf(victim);
+  for (const s of attacks(before, to)) {
+    const p = before[s];
+    if (!p || colorOf(p) !== enemy || s === to || ['k', 'p'].includes(typeOf(p))) continue;
+    const was = attackersOf(before, s, enemy);
+    if (was.length !== 1 || was[0] !== to) continue;               // it had other defenders, or not this one
+    if (attackersOf(after, s, enemy).length) continue;             // something else covers it now
+    // Another of our pieces was already lined up on it: the capture is what makes that attack work. (The
+    // capturing piece hitting it on its own is just a capture with a threat.)
+    const hitters = attackersOf(after, s, color).filter((x) => x !== to && attackersOf(before, s, color).includes(x));
+    if (!hitters.length) continue;
+    // Our capturing piece mustn't just be lost for it (taken back by something cheaper), and taking it back
+    // mustn't guard the piece again.
+    const takers = attackersOf(after, to, enemy);
+    if (takers.some((x) => VALUE[typeOf(after[x])] < VALUE[typeOf(after[to])])) continue;
+    if (takers.some((x) => { const b = { ...after }; b[to] = after[x]; delete b[x]; return attackersOf(b, s, enemy).length > 0; })) continue;
+    return { type: 'removeDefender', square: to, target: s, attackers: hitters, color, defender: typeOf(victim), defenderColor: enemy };
+  }
+  return null;
+}
+
+// Counterattack: one of our pieces (a knight or more) is under attack, and instead of saving it a pawn push
+// attacks an enemy piece (a knight or more). The pawn can't simply be taken for free, and our piece is still
+// hanging after the push.
+export function counterattack(before, after, from, to, color) {
+  if (typeOf(after[to] || '') !== 'p' || before[to] || from[0] !== to[0]) return null;   // a plain pawn push
+  const enemy = color === 'w' ? 'b' : 'w';
+  const threatened = (board) => Object.keys(board).filter((s) => {
+    const p = board[s];
+    if (colorOf(p) !== color || ['p', 'k'].includes(typeOf(p))) return false;
+    const hitters = attackersOf(board, s, enemy);
+    return hitters.length && (hitters.some((h) => VALUE[typeOf(board[h])] < VALUE[typeOf(p)]) || !attackersOf(board, s, color).length);
+  });
+  const still = threatened(after).filter((s) => threatened(before).includes(s));
+  if (!still.length) return null;
+  const targets = attacks(after, to).filter((s) => after[s] && colorOf(after[s]) === enemy && ['n', 'b', 'r', 'q'].includes(typeOf(after[s])));
+  if (!targets.length) return null;
+  if (attackersOf(after, to, enemy).length && !attackersOf(after, to, color).length) return null;   // the pawn just hangs
+  return { type: 'counterattack', square: to, targets, threatened: still[0], color };
 }
 
 function between(a, b) {

@@ -1,6 +1,6 @@
 // Bigger-picture moments, on top of the per-move tactics in tactics.js: doubled rooks, a frozen pawn structure,
 // sacrifices, and the helpers for the engine-judged ones (upset on time, zugzwang). Pure, no DOM, tested in Node.
-import { attackersOf } from './tactics.js';
+import { attackersOf, attacks } from './tactics.js';
 import { boardFromFen } from './events.js';   // circular, but only used at call time
 
 const FILES = 'abcdefgh';
@@ -125,6 +125,68 @@ export function detectSacrifice(earlier, prevFen, fen, lm) {
   return { type: 'sacrifice', color: S, piece, square: to, took, gained, exchange };
 }
 
+// Queen sacrifice: the opponent just took our queen (lm), which had moved there on the move before giving check
+// (on purpose, not a stray queen), and not with their own queen. It went for at least 3 points less than it's worth,
+// counting anything that can be taken back for free. A queen trade isn't one.
+export function detectQueenSac(earlier, prevFen, fen, lm) {
+  if (!earlier?.length) return null;
+  const before = boardFromFen(prevFen), after = boardFromFen(fen);
+  const from = lm.slice(0, 2), to = lm.slice(2, 4);
+  const victim = before[to], taker = before[from];
+  if (!victim || !taker || victim.toLowerCase() !== 'q' || white(victim) === white(taker)) return null;
+  const S = colorOf(victim), O = S === 'w' ? 'b' : 'w';
+  const startA = boardFromFen(earlier[earlier.length - 1]);
+  if (startA[to] === victim) return null;                          // she was already standing there
+  const took = startA[to] && colorOf(startA[to]) === O ? startA[to].toLowerCase() : null;
+  const enemyKing = Object.keys(before).find((x) => before[x] === (O === 'w' ? 'K' : 'k'));
+  const check = enemyKing && attacks(before, to).includes(enemyKing);
+  // Forcing (with check), and not taken by the other queen (that's a queen trade). A queen grabbing a defended
+  // piece without check is almost always a blunder, not a sacrifice.
+  if (!check || taker.toLowerCase() === 'q') return null;
+  const gained = balance(after, S) - balance(startA, S) + VALUE.q;
+  const back = attackersOf(after, to, S).length > 0 && attackersOf(after, to, O).length === 0;
+  const net = gained - VALUE.q + (back ? VALUE[taker.toLowerCase()] : 0);
+  if (net > -3) return null;
+  return { type: 'sacrifice', color: S, piece: 'q', square: to, took, gained, exchange: false, check: !!check };
+}
+
+// ---------- pawn structure, endgames ----------
+// Tripled pawns: a side now has three pawns on one file (it didn't before). The pawns' squares and their owner.
+export function tripledPawns(before, after) {
+  const files = (board) => {
+    const m = {};
+    for (const [s, p] of Object.entries(board)) if (p.toLowerCase() === 'p') (m[colorOf(p) + s[0]] ||= []).push(s);
+    return m;
+  };
+  const was = files(before), now = files(after);
+  for (const [k, list] of Object.entries(now)) {
+    if (list.length >= 3 && (was[k]?.length || 0) < 3) return { type: 'tripled', squares: list.sort(), color: k[0] };
+  }
+  return null;
+}
+
+// What kind of endgame is on the board, if it's one worth announcing:
+//   insufficient: neither side can mate (bare kings, or a king and one knight or bishop against a bare king)
+//   rook: only rooks and pawns, each side has a rook
+//   queen: only queens and pawns, each side has a queen
+//   bishopKnight: one side has just a bishop, the other just a knight (and pawns)
+// { kind, squares } (the pieces that define it), or null.
+export function endgameKind(board) {
+  const pieces = { w: [], b: [] };
+  for (const [s, p] of Object.entries(board)) if (!'kKpP'.includes(p)) pieces[colorOf(p)].push([s, p.toLowerCase()]);
+  const pawns = Object.values(board).some((p) => p.toLowerCase() === 'p');
+  const types = (c) => pieces[c].map(([, t]) => t).sort().join('');
+  const w = types('w'), b = types('b');
+  const all = [...pieces.w, ...pieces.b].map(([s]) => s);
+  const minorOnly = (t) => t === '' || t === 'n' || t === 'b';
+  if (!pawns && minorOnly(w) && minorOnly(b) && (w === '' || b === '')) return { kind: 'insufficient', squares: all };
+  const only = (t) => w.length && b.length && [...w + b].every((x) => x === t);
+  if (only('r')) return { kind: 'rook', squares: all };
+  if (only('q')) return { kind: 'queen', squares: all };
+  if ((w === 'b' && b === 'n') || (w === 'n' && b === 'b')) return { kind: 'bishopKnight', squares: all };
+  return null;
+}
+
 // ---------- engine helpers (upset on time, zugzwang) ----------
 // The same position with the other side to move (a "pass"). Castling and en passant are dropped.
 export function nullMoveFen(fen) {
@@ -164,17 +226,26 @@ export function scoreLabel(score, info) {
 // Some moments repeat a lot in one game (rooks shuffling back and forth on a file, then doubling again). After one
 // fires, the same side's next one is dropped until more than COOLDOWN of that side's own moves have passed. Tuned on
 // ~3,900 UltraBullet and ~3,000 Bullet games: 6 own moves blocks 71% of same-side repeats in UltraBullet and 52% in
-// Bullet, and never stops the first one in a game.
+// Bullet, and never stops the first one in a game. Pigs on the seventh skip the cooldown (and restart it), once a game.
 // Call once for every move, even with no events. seen: a per-game object the caller keeps and resets for a new game.
 export const COOLDOWN = { doubledRooks: 6 };
+// Once a game: a frozen pawn structure can loosen and lock again, but it's the same story. Same for tripled pawns
+// and each kind of endgame (a rook endgame announced once, even if the rooks come off and go back on).
+export const ONCE = new Set(['frozen', 'tripled', 'endgame']);
 export function limitPerGame(events, seen) {
   const ply = (seen.ply = (seen.ply || 0) + 1);
   seen.last ||= {};
+  seen.once ||= {};
   return events.filter((e) => {
+    if (ONCE.has(e.type)) { const k = e.type + (e.kind || ''); if (seen.once[k]) return false; seen.once[k] = true; return true; }
     const own = COOLDOWN[e.type];
     if (own == null) return true;
     const key = `${e.type}:${e.color}`;
-    if (seen.last[key] != null && ply - seen.last[key] <= own * 2) return false;
+    // Pigs on the seventh (both rooks on the opponent's second rank): rare and big, so shown even inside the
+    // cooldown, but only once a game (either side).
+    const pigs = e.type === 'doubledRooks' && e.line === 'seventh';
+    if (pigs) { if (seen.once.pigs) return false; seen.once.pigs = true; }
+    else if (seen.last[key] != null && ply - seen.last[key] <= own * 2) return false;
     seen.last[key] = ply;
     return true;
   });

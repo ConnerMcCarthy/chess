@@ -155,6 +155,8 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .who { display: flex; align-items: baseline; gap: 1.6cqw; min-width: 0; font-size: max(14px, 4.2cqw); }
 .who .name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who .rating { color: #b6c2d2; font-weight: 600; }
+.player.won { border-color: #3ddc84; box-shadow: inset 0 0 0 1px #3ddc84, 0 0 1.6cqw rgba(61, 220, 132, 0.35); transition: border-color 0.3s, box-shadow 0.3s; }
+.player.won .who .name { color: #3ddc84; text-shadow: 0 0 0.5em rgba(61, 220, 132, 0.45); }
 .who .title { color: #ffb86b; font-weight: 800; }
 .dot { width: 0.6em; height: 0.6em; border-radius: 50%; flex: none; border: 1px solid #555; align-self: center; }
 .dot.white { background: #fff; } .dot.black { background: #000; }
@@ -246,7 +248,7 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .stream-panel details.tally table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 6px; }
 .stream-panel details.tally td, .stream-panel details.tally th { text-align: left; padding: 2px 4px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-weight: 400; }
 .stream-panel details.tally th { color: var(--muted); font-size: 12px; }
-.stream-panel .tier.common { color: #7be08a; } .stream-panel .tier.medium { color: #ffd36b; } .stream-panel .tier.rare { color: #ff8a9a; }
+.stream-panel .tier.common { color: #7be08a; } .stream-panel .tier.medium { color: #ffd36b; } .stream-panel .tier.rare { color: #ff8a9a; } .stream-panel .tier.legendary { color: #c9a6ff; }
 
 /* ---------- Tactic Bingo dock ---------- */
 .bingo-dock { width: 100%; aspect-ratio: 600 / 680; align-self: start; min-width: 0; }

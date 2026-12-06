@@ -116,6 +116,8 @@ test('watched games: fast speeds pulse only when both players are low', async ()
   assert.ok(watchLowLevel(4900, 4000, 'white', 'bullet') > 0);
   assert.ok(watchLowLevel(8000, 60000, 'white', 'blitz') > 0);           // blitz: side to move
   assert.equal(watchLowLevel(8000, 60000, 'black', 'blitz'), 0);
+  assert.equal(watchLowLevel(2000, 2000, 'white', 'bullet', 1), 0);      // bullet with increment: never
+  assert.ok(watchLowLevel(8000, 60000, 'white', 'blitz', 2) > 0);        // blitz with increment: as usual
 });
 
 test('positionOver: mate, stalemate and dead draws end the game', async () => {

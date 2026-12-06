@@ -1,6 +1,6 @@
 // One live game: streams state from Lichess, renders board/clocks/moves, sends moves, fires effects.
 import { Chess } from 'chess.js';
-import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel } from '../events.js';
+import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel, noLowPulse } from '../events.js';
 import { limitPerGame } from '../moments.js';
 import { Chess960 } from '../chess960.js';
 
@@ -299,6 +299,7 @@ export class GameView {
   }
 
   gameEnded() {
+    this.renderPlayers();
     this.fx.lowTime = 0;
     clearTimeout(this.hlTimer);
     if (this.highlights.length) this.hlTimer = setTimeout(() => this.startHighlights(), HL_DELAY);
@@ -323,7 +324,12 @@ export class GameView {
       if (w && !this.isHill) {
         const fen = this.chess.fen(), id = this.id, at = performance.now();
         upsetCheck(`${fen.split(' ')[0]} ${flagged} - - 0 1`, flagged, this.is960 ? 'chess960' : 'standard').then((u) => {
-          if (u && this.id === id && !this.closed) this.upsetTimer = setTimeout(() => this.fx.play({ type: 'upset', winner: w, square: kingSquare(fen, flagged), sub: u.sub }), Math.max(0, 3600 - (performance.now() - at)));
+          if (!u || this.id !== id || this.closed) return;
+          this.upsetTimer = setTimeout(() => {
+            this.fx.play({ type: 'upset', winner: w, square: kingSquare(fen, flagged), sub: u.sub });
+            const who = this.full?.[flagged === 'w' ? 'white' : 'black']?.name;
+            announce({ events: [{ type: 'upset' }], where: `${who ? `${who} was` : 'Was'} ${u.sub.replace(/^(WHITE|BLACK) WAS /, '')}`, speed: this.full?.speed, gameId: id, demo: !!this.demo });
+          }, Math.max(0, 3600 - (performance.now() - at)));
         }).catch(() => {});
       }
       const who = this.full?.[flagged === 'w' ? 'white' : 'black'];
@@ -332,9 +338,12 @@ export class GameView {
     }
     if (this.status === 'resign') {
       this.fx.play({ type: 'resign', winner: w, text, square: w ? kingSquare(this.chess.fen(), w === 'w' ? 'b' : 'w') : null, sub });
+      const who = w && this.full?.[w === 'w' ? 'black' : 'white']?.name;
+      announce({ events: [{ type: 'resign' }], where: who ? `${who} resigned` : 'Resigned', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
       return;
     }
-    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }) });
+    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }), kings: [kingSquare(this.chess.fen(), 'w'), kingSquare(this.chess.fen(), 'b')] });
+    if (this.status === 'draw') announce({ events: [{ type: 'draw' }], where: 'Drawn', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
   }
 
   // ---------- replay ----------
@@ -497,6 +506,10 @@ export class GameView {
     const bottom = this.orientation, top = bottom === 'white' ? 'black' : 'white';
     this.root.querySelector('.player.top').innerHTML = this.playerHtml(top);
     this.root.querySelector('.player.bottom').innerHTML = this.playerHtml(bottom);
+    // The winner's name goes green once the game is over.
+    for (const [pos, color] of [['top', top], ['bottom', bottom]]) {
+      this.root.querySelector(`.player.${pos}`).classList.toggle('won', !!this.winner && this.status !== 'started' && this.winner === color);
+    }
     this.renderClocks();
   }
 
@@ -528,7 +541,14 @@ export class GameView {
     // Off once the game is over: an end message, a finished position (mate, stalemate, draw) or a flag at 0:00.
     const toMove = this.chess.turn() === 'w' ? 'white' : 'black';
     const over = this.status !== 'started' || this.chess.isGameOver() || (this.clockMs(toMove) ?? 1) <= 0;
-    this.fx.lowTime = !over && this.view === null ? lowTimeLevel(mine, low) : 0;
+    this.fx.lowTime = !over && this.view === null && !noLowPulse(this.full?.speed, (this.full?.clock?.increment || 0) / 1000) ? lowTimeLevel(mine, low) : 0;
+    // Time scramble: both clocks under the low-clock line, once a game.
+    const wMs = this.clockMs('white'), bMs = this.clockMs('black');
+    if (!over && !this.seen.scramble && wMs != null && bMs != null && wMs > 0 && bMs > 0 && Math.max(wMs, bMs) <= low) {
+      this.seen.scramble = true;
+      this.fx.play({ type: 'scramble', sub: `${fmtClock(wMs)} – ${fmtClock(bMs)}` });
+      announce({ events: [{ type: 'scramble' }], where: 'Both clocks low', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
+    }
   }
 
   renderPanel() {

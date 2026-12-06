@@ -1200,8 +1200,8 @@ export class Effects {
 
   drawLowTime(ctx, t) {
     const { x, y, size } = this.getBoard();
-    // Heartbeat: two quick pulses per second-ish.
-    const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2.2)), 8) * this.lowTime;
+    // Heartbeat: one pulse about every 1.4 seconds (slower than before: a fast pulse was distracting).
+    const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 1.4)), 8) * this.lowTime;
     const cx = x + size / 2, cy = y + size / 2;
     const g = ctx.createRadialGradient(cx, cy, size * 0.45, cx, cy, size * 0.9);
     g.addColorStop(0, PALETTE.red + '0)');
@@ -1309,6 +1309,20 @@ export class Effects {
         break;
       }
       case 'capture': {
+        if (ev.epSquare) {
+          // En passant: the pawn that slipped past is pulled back sideways and taken from the square beside.
+          const green = '#7dffb0';
+          const ep = this.center(ev.epSquare), c = this.center(ev.square);
+          this.ghost(ev.epSquare, ev.victimColor, 'p', { life: 1.5, delay: 0 });
+          this.trail(ev.epSquare, ev.square, 'rgba(125, 255, 176, ', 0.9, 0.24);
+          this.squareFlash(ev.epSquare, 'rgba(125, 255, 176, ', 0.7);
+          this.squareFlash(ev.square, pal.glow, 0.5);
+          this.burst(ep.x, ep.y, { count: 34, speed: 260, colors: [green, '#ffffff', (PALETTE[ev.victimColor] || PALETTE.b).main], size: 4, gravity: 420 });
+          this.ring(ep.x, ep.y, { color: green, maxR: ep.s * 1.1, width: 6 });
+          this.ring(c.x, c.y, { color: green, maxR: c.s * 0.8, width: 4, delay: 0.15 });
+          this.banner('EN PASSANT!', green, 2.2);
+          break;
+        }
         const c = this.center(ev.square);
         const w = PIECE_WEIGHT[ev.victim] || 1;
         const victimPal = PALETTE[ev.victimColor] || PALETTE.b;
@@ -1319,11 +1333,19 @@ export class Effects {
         break;
       }
       case 'castle': {
-        this.trail(ev.kingFrom, ev.kingTo, pal.glow, 0.9, 0.3);
-        this.trail(ev.rookFrom, ev.rookTo, pal.glow, 0.9, 0.3);
+        const long = ev.kingTo?.[0] === 'c';
+        this.trail(ev.kingFrom, ev.kingTo, pal.glow, long ? 1.2 : 0.9, long ? 0.4 : 0.3);
+        this.trail(ev.rookFrom, ev.rookTo, pal.glow, long ? 1.2 : 0.9, long ? 0.4 : 0.3);
         for (const sq of [ev.kingTo, ev.rookTo]) {
           const c = this.center(sq);
-          this.burst(c.x, c.y, { count: 18, speed: 160, colors: [pal.main, pal.alt], gravity: -80, life: 0.8 });
+          this.burst(c.x, c.y, { count: long ? 34 : 18, speed: long ? 220 : 160, colors: [pal.main, pal.alt], gravity: -80, life: long ? 1.1 : 0.8 });
+        }
+        if (long) {
+          // Long castle: the king goes the far way round and lands in a burst of light.
+          const k = this.center(ev.kingTo);
+          this.rays(ev.kingTo, { color: pal.glow, life: 1.8, count: 10 });
+          this.ring(k.x, k.y, { color: pal.main, maxR: k.s * 1.5, width: 6, delay: 0.2 });
+          this.banner('LONG CASTLE!', pal.main, 2, { sub: 'O-O-O' });
         }
         break;
       }
@@ -1581,10 +1603,126 @@ export class Effects {
         this.banner('STALEMATE!', ice, 3.2);
         break;
       }
-      case 'draw':
-        this.edgeGlow('rgba(120, 200, 255, ', 2, 0.8);
-        this.banner(ev.type === 'stalemate' ? 'STALEMATE' : 'DRAW', '#8fd4ff', 2.4);
+      case 'draw': {
+        // Honours even: a beam of light joins the two kings, each lit in its own colour, and meets in the middle.
+        const pale = '#8fd4ff';
+        if (ev.kings?.[0] && ev.kings?.[1]) {
+          const [wk, bk] = ev.kings;
+          this.laser(wk, bk, { color: '#e8f4ff', life: 2, width: 0.05 });
+          [[wk, PALETTE.w], [bk, PALETTE.b]].forEach(([sq, pal], i) => {
+            const c = this.center(sq);
+            this.squareFlash(sq, pal.glow, 1.4);
+            this.ring(c.x, c.y, { color: pal.main, maxR: c.s * 1.3, life: 1, width: 6, delay: i * 0.12 });
+          });
+          const a = this.center(wk), b = this.center(bk);
+          setTimeout(() => {
+            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            this.ring(mx, my, { color: '#ffffff', maxR: a.s * 1.6, life: 0.9, width: 5 });
+            this.burst(mx, my, { count: 60, speed: 220, colors: [PALETTE.w.main, PALETTE.b.main, '#ffffff'], gravity: 120, life: 1.4, size: 4 });
+          }, 350);
+        }
+        this.edgeGlow('rgba(120, 200, 255, ', 2.4, 0.8);
+        this.banner('DRAW', pale, 3, { sub: '½ – ½' });
         break;
+      }
+      case 'queenTrade': {
+        // The queens lock onto each other (and the king is in check): they're coming off.
+        const col = '#ff7ad9', q = this.center(ev.queen), m = this.center(ev.square);
+        this.laser(ev.square, ev.queen, { color: col, life: 1.8, width: 0.09 });
+        this.laser(ev.square, ev.king, { color: '#ff4a5a', life: 1.4, width: 0.05, delay: 0.15 });
+        for (const c of [m, q]) this.ring(c.x, c.y, { color: col, maxR: c.s * 1.2, life: 0.9, width: 6, delay: 0.2 });
+        this.burst((m.x + q.x) / 2, (m.y + q.y) / 2, { count: 40, speed: 240, colors: [col, '#ffffff'], gravity: 200, life: 1, size: 4 });
+        this.banner('QUEEN TRADE!', col, 2.4, { sub: 'FORCED' });
+        break;
+      }
+      case 'trapped': {
+        // Like the trapped queen, for a rook, knight or bishop: every way out is crossed off, then the cage drops.
+        const col = '#ffc23d', name = { r: 'ROOK', n: 'KNIGHT', b: 'BISHOP' }[ev.trapped] || 'PIECE';
+        this.laser(ev.square, ev.target, { color: col, life: 1.4, width: 0.06 });
+        ev.escapes.forEach((sq, i) => this.cross(sq, '#ff3b4f', { delay: 0.15 + i * 0.06, life: 1.4 }));
+        const slam = 0.25 + Math.min(ev.escapes.length, 8) * 0.06;
+        this.cage(ev.target, col, { delay: slam, life: 2.2 });
+        setTimeout(() => {
+          const c = this.center(ev.target);
+          this.ring(c.x, c.y, { color: '#ffffff', maxR: c.s * 0.9, life: 0.6, width: 5 });
+          this.burst(c.x, c.y + c.s * 0.5, { count: 24, speed: 220, colors: [col, '#ffffff'], gravity: 500, life: 0.7, spread: Math.PI, angle: -Math.PI / 2 });
+          this.shake = Math.max(this.shake, 0.2);
+        }, (slam + 0.28) * 1000);
+        this.banner(`${name} TRAPPED!`, col, 2.2);
+        break;
+      }
+      case 'removeDefender': {
+        // The defender is gone: the line it held snaps, and the piece it guarded is left hanging.
+        const col = '#ff8a3d', c = this.center(ev.square), tg = this.center(ev.target);
+        this.ghost(ev.square, ev.defenderColor, ev.defender, { life: 1.5, delay: 0 });
+        this.laser(ev.square, ev.target, { color: '#ffffff', life: 0.5, width: 0.04 });
+        this.burst(c.x, c.y, { count: 30, speed: 240, colors: [col, '#ffffff'], gravity: 400, life: 0.8, size: 4 });
+        setTimeout(() => {
+          this.squareFlash(ev.target, PALETTE.red, 1.2);
+          this.ring(tg.x, tg.y, { color: '#ff4a5a', maxR: tg.s * 1.2, life: 0.9, width: 6 });
+          ev.attackers.forEach((a, i) => this.laser(a, ev.target, { color: col, life: 1.2, width: 0.05, delay: i * 0.1 }));
+        }, 400);
+        this.banner('DEFENDER REMOVED!', col, 2.4);
+        break;
+      }
+      case 'castleCheck': {
+        // The rook lands giving check: a bolt down its line to the king.
+        const col = '#ffe066', k = this.center(ev.king);
+        this.laser(ev.rook, ev.king, { color: col, life: 1.4, width: 0.08, delay: 0.25 });
+        setTimeout(() => {
+          this.squareFlash(ev.king, PALETTE.red, 0.9);
+          this.ring(k.x, k.y, { color: col, maxR: k.s * 1.3, life: 0.8, width: 6 });
+          this.burst(k.x, k.y, { count: 30, speed: 260, colors: [col, '#ffffff'], gravity: 300, life: 0.8 });
+          this.shake = Math.max(this.shake, 0.2);
+        }, 400);
+        this.banner('CASTLE WITH CHECK!', col, 2.4);
+        break;
+      }
+      case 'counterattack': {
+        // Ignoring the threat: the pawn strikes back at a bigger piece while ours still hangs.
+        const col = '#5effc8', c = this.center(ev.square);
+        ev.targets.forEach((tg, i) => this.prong(ev.square, tg, { color: col, life: 1.6, delay: i * 0.1 }));
+        this.ring(c.x, c.y, { color: col, maxR: c.s * 1.1, life: 0.8, width: 6 });
+        if (ev.threatened) this.squareFlash(ev.threatened, PALETTE.red, 1.2);
+        this.burst(c.x, c.y, { count: 28, speed: 220, colors: [col, '#ffffff'], gravity: -60, life: 0.9 });
+        this.banner('COUNTERATTACK!', col, 2.2);
+        break;
+      }
+      case 'tripled': {
+        // Three pawns stacked on one file: each one lights up in turn.
+        const col = '#c9a6ff';
+        ev.squares.forEach((sq, i) => {
+          const c = this.center(sq);
+          this.squareFlash(sq, 'rgba(201, 166, 255, ', 1.6);
+          this.ring(c.x, c.y, { color: col, maxR: c.s * 0.9, life: 0.8, width: 5, delay: i * 0.18 });
+        });
+        if (ev.squares.length >= 2) this.laser(ev.squares[0], ev.squares[ev.squares.length - 1], { color: col, life: 1.6, width: 0.05 });
+        this.banner('TRIPLED PAWNS!', col, 2.2);
+        break;
+      }
+      case 'endgame': {
+        // A new phase: the pieces that define it light up, and the banner names it.
+        const look = {
+          rook: ['ROOK ENDGAME', '#ffb35c'], queen: ['QUEEN ENDGAME', '#ff7ad9'],
+          bishopKnight: ['BISHOP VS KNIGHT', '#7dd3ff'], insufficient: ['INSUFFICIENT MATERIAL', '#8fd4ff'],
+        }[ev.kind] || ['ENDGAME', '#ffffff'];
+        (ev.squares || []).forEach((sq, i) => {
+          const c = this.center(sq);
+          this.ring(c.x, c.y, { color: look[1], maxR: c.s * 1.1, life: 1, width: 5, delay: i * 0.12 });
+          this.squareFlash(sq, 'rgba(255, 255, 255, ', 1);
+        });
+        this.edgeGlow('rgba(255, 255, 255, ', 1.4, 0.4);
+        this.banner(look[0], look[1], 2.4, ev.kind === 'insufficient' ? { sub: 'NOBODY CAN MATE' } : {});
+        break;
+      }
+      case 'scramble': {
+        // Both clocks are nearly out.
+        const col = '#ff6b4a';
+        this.edgeGlow('rgba(255, 80, 60, ', 1.8, 1);
+        this.shake = Math.max(this.shake, 0.25);
+        this.banner('TIME SCRAMBLE!', col, 2, { sub: ev.sub });
+        break;
+      }
       case 'timeout': {
         // Flag fell: the hourglass drains and shatters, the flagged king's clock stops at twelve.
         const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
@@ -1592,6 +1730,7 @@ export class Effects {
         if (ev.square) setTimeout(() => this.stopwatch(ev.square), 250);
         this.hourglass({
           onShatter: (cx, cy, size) => {
+            this.onSound?.('shatter');
             this.shards(cx, cy, size);
             this.burst(cx, cy, { count: 110, speed: size * 0.9, colors: sand, gravity: size * 1.4, life: 1.6, size: 5 });
             this.ring(cx, cy, { color: '#ff4a5a', maxR: size * 0.45, life: 0.8, width: 8 });
@@ -1654,8 +1793,18 @@ export class Effects {
         this.ring(c.x, c.y, { color: col, maxR: c.s * 1.3, life: 0.8, width: 7 });
         this.burst(c.x, c.y, { count: 50, speed: 240, colors: [col, '#ffd36b', '#ffffff'], gravity: -160, life: 1.4, size: 4 });
         this.edgeGlow('rgba(255, 140, 50, ', 1.6, 0.8);
-        this.shake = Math.max(this.shake, 0.25);
-        this.banner(ev.exchange ? 'EXCHANGE SAC!' : 'SACRIFICE!', col, 2.6);
+        this.shake = Math.max(this.shake, ev.piece === 'q' ? 0.6 : 0.25);
+        if (ev.piece === 'q') {
+          // The queen: a second wave of embers and rays.
+          this.rays(ev.square, { color: 'rgba(255, 90, 60, ', life: 2.8, count: 16 });
+          this.ring(c.x, c.y, { color: '#ff4a3a', maxR: c.s * 2, life: 1.1, width: 8, delay: 0.25 });
+          setTimeout(() => this.burst(c.x, c.y, { count: 80, speed: 340, colors: ['#ff4a3a', '#ffd36b', '#ffffff'], gravity: -120, life: 1.6, size: 5 }), 250);
+          this.banner('QUEEN SAC!!', '#ff5a3a', 3);
+        } else if (ev.exchange) {
+          this.banner('THE ROOOOK!', col, 2.8, { sub: 'EXCHANGE SAC' });
+        } else {
+          this.banner('SACRIFICE!', col, 2.6);
+        }
         break;
       }
       case 'upset': {
