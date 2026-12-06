@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const PORT = Number(process.env.PORT) || 3008;
 const HOST = process.env.HOST || '127.0.0.1';
 const KEY_RE = /^[A-Za-z0-9_-]{22,64}$/;
-const MAX_BODY = 2048;
+const MAX_BODY = 4000;                // a tally batch with every tactic key (nginx allows 4k)
 const MAX_CHANNELS = 2000;
 const MAX_LISTENERS = 10;            // OBS sources per key
 const STALE_MS = 5 * 60 * 1000;      // no heartbeat for this long: the site was closed, go idle
@@ -55,6 +55,11 @@ function addTally(key, body) {
   s.games += count(body.games, 5);
   s.moves += count(body.moves, 2000);
   for (const [id, n] of Object.entries(body.add || {}).slice(0, 40)) if (ID_RE.test(id)) s.tactics[id] = (s.tactics[id] || 0) + count(n, 500);
+  // Every tactic key (not just bingo squares), for choosing new squares and their rarity.
+  if (body.all && typeof body.all === 'object') {
+    s.all ||= {};
+    for (const [id, n] of Object.entries(body.all).slice(0, 120)) if (ID_RE.test(id)) s.all[id] = (s.all[id] || 0) + count(n, 5000);
+  }
   t.updated = new Date().toISOString();
   dirty.add(key);
 }

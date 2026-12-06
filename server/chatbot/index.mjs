@@ -28,7 +28,7 @@ const log = { info: console.log, warn: console.warn, error: console.error };
 
 const brain = createBrain({
   knowledgePath: join(here, 'knowledge.md'),
-  tvChannel: env.TV_CHANNEL || 'ultraBullet',
+  tvChannel: env.TV_CHANNEL || 'bullet',
   model: env.CLAUDE_MODEL || 'claude-haiku-5-5',
   botName: BOT_NAME,
   maxLen: MAX_LEN,

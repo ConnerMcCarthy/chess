@@ -2,11 +2,13 @@
 // relay (which keeps the totals). The play site records these for whatever it shows live, while the Stream link is
 // on; the bingo overlays don't, so nothing is counted twice.
 export function makeRecorder(getKey) {
-  const pending = new Map();   // speed -> { add: { id: n }, games, moves }
-  function record(speed, { ids = [], games = 0, moves = 0 }) {
+  const pending = new Map();   // speed -> { add: { square id: n }, all: { tactic key: n }, games, moves }
+  // ids: bingo squares; all: every tactic key (bingo-core tacticKeys), for picking new squares and their rarity.
+  function record(speed, { ids = [], all = [], games = 0, moves = 0 }) {
     if (!getKey()) return;
-    const p = pending.get(speed || 'unknown') || { add: {}, games: 0, moves: 0 };
+    const p = pending.get(speed || 'unknown') || { add: {}, all: {}, games: 0, moves: 0 };
     for (const id of ids) p.add[id] = (p.add[id] || 0) + 1;
+    for (const k of all) p.all[k] = (p.all[k] || 0) + 1;
     p.games += games; p.moves += moves;
     pending.set(speed || 'unknown', p);
   }

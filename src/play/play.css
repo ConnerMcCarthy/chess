@@ -336,11 +336,11 @@ body.stream-awake .stream-controls { opacity: 1; pointer-events: auto; }
 .stream-ctl .sc-keyrow input { flex: 1; min-width: 0; }
 .stream-ctl .sc-msg { color: var(--muted); min-height: 1.2em; }
 /* Vertical preview (#/stream/<channel>/vertical): matches the stream server's vertical output (stream.sh: keep in
-   step). 1080 x 1920; 100px bands top and bottom; the bingo grid alone (779 x 734 of the card, no title, LIVE or
-   footer) at 760 wide (x0.9756, 716 tall), centred at the bottom; the board column (803 x 1020) in the 980px above
-   it (x0.9608, 772 wide), centred, 24px apart. */
+   step). 1080 x 1920; 100px bands top and bottom; the bingo grid alone (779 x 728 of the card from the grid's top
+   edge, no title, LIVE or footer) at 760 wide (x0.9756, 710 tall), centred at the bottom; the board column (803 x
+   1010, top bar to the bottom card's edge) in the 1010px above it, at its own size, centred, with no gap. */
 .stream-stage.vertical { width: 1080px; height: 1920px; }
 .stream-stage.vertical .stream-pill { display: none; }
-.stream-stage.vertical .stream-board { left: 154px; top: 100px; transform-origin: 0 0; transform: scale(0.9608); }
-.stream-stage.vertical .stream-bingo { left: 160px; top: 1104px; width: 779px; height: 734px; overflow: hidden; transform-origin: 0 0; transform: scale(0.9756); }
-.stream-stage.vertical .stream-bingo iframe { position: absolute; left: -24px; top: -118px; width: 827px; height: 937px; }
+.stream-stage.vertical .stream-board { left: 138px; top: 100px; }
+.stream-stage.vertical .stream-bingo { left: 160px; top: 1110px; width: 779px; height: 728px; overflow: hidden; transform-origin: 0 0; transform: scale(0.9756); }
+.stream-stage.vertical .stream-bingo iframe { position: absolute; left: -24px; top: -124px; width: 827px; height: 937px; }

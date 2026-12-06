@@ -5,7 +5,7 @@
 # (no key, or MODE=test: records both outputs to /var/lib/chess-stream/ for TEST_SECONDS instead of streaming).
 set -u
 source /etc/chess-stream/env
-CHANNEL=${CHANNEL:-ultraBullet}; FPS=${FPS:-30}; BITRATE=${BITRATE:-6000k}; MODE=${MODE:-live}; TEST_SECONDS=${TEST_SECONDS:-120}
+CHANNEL=${CHANNEL:-bullet}; FPS=${FPS:-30}; BITRATE=${BITRATE:-6000k}; MODE=${MODE:-live}; TEST_SECONDS=${TEST_SECONDS:-120}
 SITE=${SITE:-https://chess.connermccarthy.com}
 PRESET=${PRESET:-ultrafast}
 # Size of the virtual screen (the Stream setup page scales its 1920x1080 stage to fit). 1920 = 1080p; 1280 = 720p,
@@ -33,7 +33,7 @@ pactl list short sinks | grep -q chess || { echo "virtual sound card didn't star
 nice -n "${CHROME_NICE:-10}" google-chrome --kiosk --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars \
   --hide-crash-restore-bubble --disable-session-crashed-bubble --disable-features=Translate,MediaRouter \
   --autoplay-policy=no-user-gesture-required --window-position=0,0 --window-size=$SW,$SH \
-  --user-data-dir=$DATA/chrome "$SITE/#/stream/$CHANNEL" >/dev/null 2>&1 &
+  --user-data-dir=$DATA/chrome "$SITE/${TALLY_KEY:+?tally=$TALLY_KEY}#/stream/$CHANNEL" >/dev/null 2>&1 &
 sleep 12   # let the page load and the TV game start
 
 # One capture, two outputs. Horizontal: the screen. Vertical (VERT_W x VERT_W*16/9, default 900x1600): clear bands at
@@ -46,15 +46,15 @@ sleep 12   # let the page load and the TV game start
 c() { echo $(( $1 * SW / 1920 / 2 * 2 )); }
 VW=${VERT_W:-900}; VH=$(( VW * 16 / 9 / 2 * 2 ))
 v() { echo $(( $1 * VW / 1080 / 2 * 2 )); }       # 1080-frame pixels -> output pixels
-TOP=${VERT_TOP:-100}; BOT=${VERT_BOTTOM:-100}; GW=${VERT_BINGO_W:-760}; GAP=24
-GH=$(( GW * 734 / 779 ))                          # bingo grid (779x734 on the stage, a little margin for the glow)
-BH=$(( 1920 - TOP - BOT - GH - GAP ))             # board column (803x1020 on the stage) gets the rest
-BW=$(( BH * 803 / 1020 ))
+TOP=${VERT_TOP:-100}; BOT=${VERT_BOTTOM:-100}; GW=${VERT_BINGO_W:-760}
+GH=$(( GW * 728 / 779 ))                          # bingo grid (779x728 on the stage: from its top edge, a little side margin for the glow)
+BH=$(( 1920 - TOP - BOT - GH ))                   # board column (803x1010 on the stage: top bar to the bottom card's
+BW=$(( BH * 803 / 1010 ))                         # edge) gets the rest, so the grid sits right under the bottom card
 FC="[0:v]split=2[h][b];[b]split=2[b1][b2];\
-[b1]crop=$(c 803):$(c 1020):$(c 1011):$(c 20),scale=$(v $BW):$(v $BH)[board];\
-[b2]crop=$(c 779):$(c 734):$(c 129):$(c 247),scale=$(v $GW):$(v $GH)[bingo];\
+[b1]crop=$(c 803):$(c 1010):$(c 1011):$(c 20),scale=$(v $BW):$(v $BH)[board];\
+[b2]crop=$(c 779):$(c 728):$(c 129):$(c 253),scale=$(v $GW):$(v $GH)[bingo];\
 [board]pad=$VW:$VH:(ow-iw)/2:$(v $TOP):black[t1];\
-[t1][bingo]overlay=($VW-w)/2:$(v $(( TOP + BH + GAP )))[v]"
+[t1][bingo]overlay=($VW-w)/2:$(v $(( TOP + BH )))[v]"
 ENC="-c:v libx264 -preset $PRESET -b:v $BITRATE -maxrate $BITRATE -bufsize $BITRATE -x264-params nal-hrd=cbr -pix_fmt yuv420p -g $((FPS*2)) -r $FPS -c:a aac -b:a 160k -ar 48000 -ac 2"
 IN="-thread_queue_size 1024 -f x11grab -framerate $FPS -video_size ${SW}x${SH} -draw_mouse 0 -i :99 -thread_queue_size 1024 -f pulse -i chess.monitor"
 

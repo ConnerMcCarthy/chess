@@ -5,7 +5,7 @@ Keep it to facts you're happy for the bot to repeat in chat.
 
 ## What viewers are watching
 - A 24/7 stream of live games from Lichess TV (lichess.org/tv), the top-rated game being played on Lichess right now.
-- The stream follows one Lichess TV channel (usually UltraBullet). When a game ends it moves to the next one.
+- The stream follows one Lichess TV channel (usually Bullet). When a game ends it moves to the next one.
 - The players are real Lichess players, not the streamer. The streamer doesn't play on this stream.
 - The effects (capture bursts, check pulses, checkmate shockwaves, castling trails, fork and pin banners,
   sacrifice banners, low-clock flashes) are drawn live on top of the board.

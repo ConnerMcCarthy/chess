@@ -52,3 +52,21 @@ test('material difference: trades cancel, leads add up', async () => {
   assert.deepEqual(m('r1bqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RN1QKBNR w KQkq - 0 1'), { w: { pieces: ['n'], score: 0 }, b: { pieces: ['b'], score: 0 } });
   assert.deepEqual(m('rnb1kbnr/pppppppp/8/8/8/8/PPPPPPP1/RNBQKBN1 w Qkq - 0 1'), { w: { pieces: ['q'], score: 3 }, b: { pieces: ['r', 'p'], score: 0 } });   // queen for rook + pawn
 });
+
+test('tacticKeys: every tactic with its variants, letters only', async () => {
+  const { tacticKeys } = await import('../src/bingo-core.js');
+  const keys = tacticKeys([
+    { type: 'move', piece: 'n' },
+    { type: 'capture', victim: 'q', epSquare: undefined },
+    { type: 'fork', piece: 'n', royal: true, targets: ['e8', 'd8', 'a8'] },
+    { type: 'checkmate', kind: 'smothered' },
+    { type: 'sacrifice', piece: 'r', exchange: true },
+    { type: 'castle', kingTo: 'c1' },
+    { type: 'promotion', piece: 'n' },
+    { type: 'doubledRooks', line: 'seventh' },
+  ]);
+  for (const k of ['move', 'capture', 'captureQueen', 'fork', 'forkByKnight', 'forkRoyal', 'forkTriple', 'checkmate', 'mateSmothered',
+    'sacrifice', 'sacExchange', 'castle', 'castleLong', 'promotion', 'promoteKnight', 'doubledRooks', 'rooksSeventh']) assert.ok(keys.includes(k), k);
+  assert.ok(keys.every((k) => /^[a-zA-Z]{1,24}$/.test(k)));
+  assert.deepEqual(tacticKeys([{ type: 'checkmate', kind: null }]).sort(), ['checkmate', 'mateOther']);
+});

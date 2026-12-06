@@ -93,3 +93,29 @@ export function dealCard(rnd = Math.random) {
   open.forEach((cell, k) => { card[cell] = rest[k]; });
   return card;
 }
+
+// Every tactic and moment in a move's events, finer than the squares, for counting how often each turns up (to
+// pick new bingo squares and their rarity). Keys are letters only (the tally relay's rule). The plain move and
+// capture are counted too, as a baseline.
+const PIECE = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+export function tacticKeys(events) {
+  const keys = new Set();
+  for (const e of events) {
+    if (!e?.type || !/^[a-zA-Z]+$/.test(e.type)) continue;
+    keys.add(e.type);
+    switch (e.type) {
+      case 'capture': if (e.epSquare) keys.add('enPassant'); keys.add(`capture${PIECE[e.victim] || ''}`); break;
+      case 'castle': keys.add(e.kingTo?.[0] === 'c' ? 'castleLong' : 'castleShort'); break;
+      case 'fork': keys.add(`forkBy${PIECE[e.piece] || ''}`); if (e.royal) keys.add('forkRoyal'); if (e.targets?.length >= 3) keys.add('forkTriple'); break;
+      case 'pin': keys.add(e.absolute ? 'pinAbsolute' : 'pinRelative'); keys.add(`pinBy${PIECE[e.pinner] || ''}`); break;
+      case 'skewer': if (e.check) keys.add('skewerCheck'); keys.add(`skewerBy${PIECE[e.piece] || ''}`); break;
+      case 'discovered': if (e.check) keys.add('discoveredCheck'); if (e.king) keys.add('discoveredKing'); break;
+      case 'checkmate': keys.add(`mate${cap(e.kind) || 'Other'}`); break;
+      case 'promotion': keys.add(`promote${PIECE[e.piece] || ''}`); break;
+      case 'sacrifice': keys.add(e.exchange ? 'sacExchange' : `sac${PIECE[e.piece] || ''}`); break;
+      case 'doubledRooks': keys.add(e.line === 'seventh' ? 'rooksSeventh' : 'rooksFile'); break;
+    }
+  }
+  return [...keys].filter((k) => /^[a-zA-Z]{1,24}$/.test(k));
+}

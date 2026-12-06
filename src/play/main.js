@@ -8,7 +8,7 @@ import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
 import { sound, saveSound, withMoveSounds, preview, SOUND_SETS, startSound } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
-import { SQUARES, squaresFor } from '../bingo-core.js';
+import { SQUARES, squaresFor, tacticKeys } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
 import { PIECE_SETS, BOARDS, pieceSet, boardTheme, pieceUrl, setLook, applyLook } from './look.js';
 
@@ -295,7 +295,7 @@ const inView = () => game || watch || analysis;
 // The stream's whole picture on one fixed 1920 x 1080 stage, scaled to the window: the status pill and Tactic Bingo
 // on the left, the Lichess TV board with its player bars on the right. Made to be captured as-is (a browser on the
 // server, or an OBS window capture), so nothing else is on screen; move the mouse for the channel picker.
-const STREAM_DEFAULT = 'ultraBullet';
+const STREAM_DEFAULT = 'bullet';
 let streamTimer = null, streamIdle = null;
 // #/stream/<channel>/vertical previews the vertical stream instead: a 1080 x 1920 stage laid out like the stream
 // server's vertical output (deploy/stream-server/stream.sh): clear 50px bands top and bottom, the board at full
@@ -493,8 +493,10 @@ function attachBingo() {
 }
 
 // Live moves (see live.js): mark the bingo card, and count tactics for tuning the card's tiers (Stream link on,
-// real games only: not the test game).
-const recorder = makeRecorder(() => (canStream() ? statusKey() : null));
+// real games only: not the test game). The stream server's browser isn't logged in: its Stream setup page counts
+// under its own key, given in the page address (?tally=<key>, set by deploy/stream-server/stream.sh).
+const streamTallyKey = (() => { const k = new URLSearchParams(location.search).get('tally'); return !__PUBLIC__ && /^[A-Za-z0-9_-]{22,64}$/.test(k || '') ? k : null; })();
+const recorder = makeRecorder(() => (canStream() ? statusKey() : streamTallyKey && document.body.classList.contains('streaming') ? streamTallyKey : null));
 let countedGame = null;
 addEventListener('chess-live', (e) => {
   const { events, where, speed, gameId, demo } = e.detail;
@@ -502,7 +504,7 @@ addEventListener('chess-live', (e) => {
   if (demo) return;
   const isMove = !(events.length === 1 && events[0].type === 'timeout');
   if (isMove && gameId && gameId !== countedGame) { countedGame = gameId; recorder.record(speed, { games: 1 }); }
-  recorder.record(speed, { ids: squaresFor(events), moves: isMove ? 1 : 0 });
+  recorder.record(speed, { ids: squaresFor(events), all: tacticKeys(events), moves: isMove ? 1 : 0 });
 });
 
 // Test game (Test game button on the analysis board): a scripted rated 10+5 game on the real game screen.

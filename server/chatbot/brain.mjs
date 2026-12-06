@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 const LICHESS = 'https://lichess.org';
 const TV_TTL_MS = 20_000;
 
-export function createBrain({ knowledgePath, tvChannel = 'ultraBullet', model = 'claude-haiku-5-5', botName = 'the bot', maxLen = 200, log = console }) {
+export function createBrain({ knowledgePath, tvChannel = 'bullet', model = 'claude-haiku-5-5', botName = 'the bot', maxLen = 200, log = console }) {
   const client = makeClient(log);
   const knowledge = readFileSync(knowledgePath, 'utf8');
   const system = [
