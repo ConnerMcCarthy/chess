@@ -3,117 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shatter sound test</title>
+<title>Sound test</title>
 <link rel="icon" href="/favicon.svg">
 <style>
   body { margin: 0; min-height: 100vh; background: #0b0f17; color: #dfe7f3; font: 16px/1.45 system-ui, sans-serif; display: flex; justify-content: center; }
-  main { width: min(640px, 92vw); padding: 40px 0; }
+  main { width: min(700px, 92vw); padding: 36px 0 60px; }
   h1 { margin: 0 0 4px; font-size: 26px; }
-  p.lead { margin: 0 0 24px; color: #9fb3d1; }
-  .row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 10px; background: #141b27; border-radius: 12px; }
+  h2 { margin: 30px 0 4px; font-size: 19px; }
+  p.lead { margin: 0 0 6px; color: #9fb3d1; }
+  .row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; margin-bottom: 8px; background: #141b27; border-radius: 12px; }
   .row b { display: block; }
-  .row small { color: #8a9bb5; }
+  .row small { display: block; color: #8a9bb5; }
   .row .txt { flex: 1; }
-  button { font: 700 15px system-ui; padding: 10px 18px; border-radius: 10px; border: 0; background: #ffd36b; color: #231303; cursor: pointer; }
+  .tag { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 8px; margin-left: 6px; vertical-align: 2px; }
+  .common { background: #23402f; color: #8fe0a8; } .rare { background: #2b3a5c; color: #9cc0ff; } .legendary { background: #4a3214; color: #ffc46b; }
+  button { font: 700 15px system-ui; padding: 10px 18px; border-radius: 10px; border: 0; background: #ffd36b; color: #231303; cursor: pointer; flex: none; }
   button:active { transform: scale(0.96); }
-  .vol { display: flex; align-items: center; gap: 10px; margin: 0 0 22px; color: #9fb3d1; }
+  .vol { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; color: #9fb3d1; }
   footer { margin-top: 26px; font-size: 13px; color: #7d8ca3; }
-  footer a { color: #9fb3d1; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Shatter sound test</h1>
-  <p class="lead">The sound for the time-out hourglass breaking. Tell Claude which number you like.</p>
+  <h1>Sound test</h1>
+  <p class="lead">Every sound here is made in the browser (no files), from the same code the site uses.</p>
   <label class="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
-  <div id="list"></div>
-  <footer>Sounds 1–4: “Glass breaking” 1–4 by <a href="https://www.gravitysound.studio/" target="_blank" rel="noopener">Gravity Sound</a>,
-    <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, via Wikimedia Commons (trimmed and levelled).
-    Sounds 5–7 are made in the browser.</footer>
+
+  <h2>In use</h2>
+  <p class="lead">What plays on the site and the stream now.</p>
+  <div id="inuse"></div>
+
+  <h2>Ideas</h2>
+  <p class="lead">Not on the site yet: two takes on each. Tell Claude which ones you like by name.</p>
+  <div id="ideas"></div>
+  <footer>The percentages are the share of Bullet games with the moment at least once (2,979 Lichess games); “est.” is a guess until the stream counts settle.</footer>
 </main>
-<script>
-const SOUNDS = [
-  { name: '1. Glass breaking', note: 'Recording', file: '/assets/sounds/glass1.mp3' },
-  { name: '2. Glass breaking', note: 'Recording', file: '/assets/sounds/glass2.mp3' },
-  { name: '3. Glass breaking', note: 'Recording', file: '/assets/sounds/glass3.mp3' },
-  { name: '4. Glass breaking', note: 'Recording', file: '/assets/sounds/glass4.mp3' },
-  { name: '5. Current sound', note: 'Made in the browser: crack, thump, tinkles (what plays now)', synth: 'current' },
-  { name: '6. Ice crack', note: 'Made in the browser: a deep crack and a few low shards', synth: 'ice' },
-  { name: '7. Crystal chime', note: 'Made in the browser: a bright falling glass chime, softer', synth: 'chime' },
-];
-let ctx;
-const bufs = {};
-const audio = () => (ctx ||= new AudioContext());
-
-async function render(kind) {
-  const rate = audio().sampleRate, len = Math.ceil(rate * 1.4);
-  const off = new OfflineAudioContext(1, len, rate);
-  const out = off.createGain(); out.connect(off.destination);
-  const noise = (dur, decay) => {
-    const n = Math.ceil(rate * dur), b = off.createBuffer(1, n, rate), d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * decay));
-    return b;
-  };
-  const hit = (buf, type, freq, gain, at = 0, q = 1) => {
-    const s = off.createBufferSource(); s.buffer = buf;
-    const f = off.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-    const g = off.createGain(); g.gain.value = gain;
-    s.connect(f).connect(g).connect(out); s.start(at);
-  };
-  if (kind === 'current') {
-    hit(noise(0.25, 0.04), 'highpass', 1800, 0.9);
-    hit(noise(0.15, 0.03), 'lowpass', 220, 1.4);
-    for (let i = 0; i < 26; i++) {
-      const at = 0.01 + Math.pow(Math.random(), 1.8) * 0.75;
-      hit(noise(0.02, 0.003), 'bandpass', 2500 + Math.random() * 5500, (0.6 + Math.random() * 0.8) * (1 - at) * 12, at, 25 + Math.random() * 30);
-    }
-  } else if (kind === 'ice') {
-    hit(noise(0.4, 0.06), 'bandpass', 900, 2.2, 0, 0.8);
-    hit(noise(0.3, 0.05), 'lowpass', 140, 2.5);
-    for (let i = 0; i < 9; i++) {
-      const at = 0.04 + Math.pow(Math.random(), 1.5) * 0.6;
-      hit(noise(0.05, 0.012), 'bandpass', 900 + Math.random() * 1800, (1 - at) * 7, at, 12);
-    }
-  } else if (kind === 'chime') {
-    hit(noise(0.12, 0.02), 'highpass', 3000, 0.5);
-    const notes = [2637, 2349, 1976, 1760, 1568, 1319, 1175];
-    notes.forEach((f, i) => {
-      const at = 0.02 + i * 0.07 + Math.random() * 0.02;
-      for (const [mult, amp] of [[1, 0.5], [2.76, 0.18], [5.4, 0.08]]) {
-        const o = off.createOscillator(); o.frequency.value = f * mult;
-        const g = off.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(amp, at + 0.004);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.6);
-        o.connect(g).connect(out); o.start(at); o.stop(at + 0.65);
-      }
-    });
-  }
-  const buf = await off.startRendering();
-  const d = buf.getChannelData(0);
-  let peak = 0;
-  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-  if (peak) for (let i = 0; i < d.length; i++) d[i] *= 0.6 / peak;
-  return buf;
-}
-
-async function load(s) {
-  if (s.synth) return render(s.synth);   // made fresh each time, as on the site (random shards)
-  return (bufs[s.file] ||= fetch(s.file).then((r) => r.arrayBuffer()).then((a) => audio().decodeAudioData(a)));
-}
-async function play(s) {
-  await audio().resume();
-  const src = ctx.createBufferSource(); src.buffer = await load(s);
-  const g = ctx.createGain(); g.gain.value = +document.getElementById('vol').value * (s.file ? 1.6 : 1);
-  src.connect(g).connect(ctx.destination); src.start();
-}
-const list = document.getElementById('list');
-for (const s of SOUNDS) {
-  const row = document.createElement('div'); row.className = 'row';
-  row.innerHTML = `<div class="txt"><b></b><small></small></div><button>▶ Play</button>`;
-  row.querySelector('b').textContent = s.name;
-  row.querySelector('small').textContent = s.note;
-  row.querySelector('button').onclick = () => play(s);
-  list.append(row);
-}
+<script type="module">async function D(e,t){let{fn:i,dur:s=1.6,level:C=1}=t,l=new OfflineAudioContext(1,Math.ceil(e*s),e),T=l.createGain();T.connect(l.destination);let v=(n,c)=>n+Math.random()*(c-n),F=(n,c)=>{let a=Math.ceil(e*n),r=l.createBuffer(1,a,e),o=r.getChannelData(0);for(let f=0;f<a;f++)o[f]=(Math.random()*2-1)*(c?Math.exp(-f/(e*c)):1);return r},B=(n,c,a)=>{let r=n;for(let[o,f,h=1,d,g=.2,p]of c){let u=l.createBiquadFilter();if(u.type=o,u.Q.value=h,u.frequency.setValueAtTime(f,a),d&&u.frequency.exponentialRampToValueAtTime(d,a+g),p){let m=l.createOscillator();m.frequency.value=p[0];let b=l.createGain();b.gain.value=p[1],m.connect(b).connect(u.frequency),m.start(a),m.stop(a+3)}r=r.connect(u)}return r},G=(n,c,a)=>{let r=l.createGain();for(let[o,f,h]of c){let d=l.createBiquadFilter();d.type="bandpass",d.frequency.setValueAtTime(o,a),d.Q.value=f;let g=l.createGain();g.gain.value=h,n.connect(d).connect(g).connect(r)}return r},R=(n,c,a,r)=>{let o=l.createGain();return o.gain.setValueAtTime(1e-4,n),o.gain.linearRampToValueAtTime(c,n+a),o.gain.exponentialRampToValueAtTime(1e-4,n+a+r),o},S={R:v,noise(n,c,a,r=0,o=[],f=.002){let h=l.createBufferSource();h.buffer=F(n,c),B(h,o,r).connect(R(r,a,f,n)).connect(T),h.start(r)},tone(n,c,a,r,o=0,{fTo:f,glide:h=a,filters:d=[],attack:g=.004,vibrato:p}={}){let u=l.createOscillator();if(u.type=n,u.frequency.setValueAtTime(c,o),f&&u.frequency.exponentialRampToValueAtTime(f,o+h),p){let m=l.createOscillator();m.frequency.value=p[0];let b=l.createGain();b.gain.value=p[1],m.connect(b).connect(u.frequency),m.start(o),m.stop(o+g+a+.05)}B(u,d,o).connect(R(o,r,g,a)).connect(T),u.start(o),u.stop(o+g+a+.05)},metal(n,c,a,r=0,o=[1,2.76,5.4,8.93]){o.forEach((f,h)=>S.tone("sine",n*f,c/(1+h*.6),a/(1+h*1.2),r,{attack:.001}))},voice(n,c,a,r,o=0,{jitter:f=.15,forms:h,attack:d=.015,breath:g=0}={}){let p=Math.ceil(e*n),u=l.createBuffer(1,p,e),m=u.getChannelData(0);for(let w=0;w<n;){let U=c*Math.pow(a/c,w/n),E=Math.floor(w*e),O=v(.6,1);for(let y=0;y<e*.004&&E+y<p;y++)m[E+y]+=O*Math.exp(-y/(e*8e-4))*(y?1:2);w+=1/U*(1+f*(Math.random()-.5))}for(let w=0;w<p;w++)m[w]+=g*(Math.random()*2-1);let b=l.createBufferSource();b.buffer=u,G(b,h,o).connect(R(o,r,d,n)).connect(T),b.start(o)}};i(S);let x=await l.startRendering(),A=x.getChannelData(0),M=0;for(let n=0;n<A.length;n++)M=Math.max(M,Math.abs(A[n]));if(M)for(let n=0;n<A.length;n++)A[n]*=.6*C/M;return x}var N=e=>t=>{t.noise(.25,.04,.9,0,[["highpass",1800*e]]),t.noise(.15,.03,1.4,0,[["lowpass",220*Math.sqrt(e)]]);for(let i=0;i<26;i++){let s=.01+Math.pow(Math.random(),1.8)*.75;t.noise(.02/Math.sqrt(e),.003/Math.sqrt(e),(.6+Math.random()*.8)*(1-s)*12,s,[["bandpass",(2500+Math.random()*5500)*e,25+Math.random()*30]])}},P={shatter:{name:"Shatter",for:"Time out (the hourglass breaks)",fn:N(.45)},ice:{name:"Ice forming",for:"Frozen pawns, Stalemate",dur:2.2,level:.75,fn:e=>{e.noise(1.55,0,.4,0,[["bandpass",5500,2]],.5);for(let t=0;t<12;t++)e.metal(e.R(2200,5200),.45,e.R(.08,.18),.11+t*.1+e.R(0,.04));for(let t=0;t<10;t++)e.noise(.01,.003,e.R(.2,.5),e.R(.07,1.3),[["highpass",4e3]])}},laser:{name:"Laser zaps",for:"Double check",fn:e=>{[0,.12].forEach(t=>e.tone("square",1900,.2,.35,t,{fTo:180,glide:.18,filters:[["lowpass",4500]]}))}},chains:{name:"Chains",for:"Zugzwang",dur:2,fn:e=>{for(let t=0;t<9;t++)e.metal(e.R(1e3,1700),.22,e.R(.25,.45),t*.085+e.R(0,.04));e.metal(420,.8,.9,.87),e.noise(.12,.04,.5,.87,[["bandpass",1500,1]])}},swish:{name:"Swish and tap",for:"En passant (in place of the capture click)",fn:e=>{e.noise(.22,0,.7,0,[["bandpass",700,1.5,4200,.2]],.1),e.tone("sine",240,.08,.5,.22,{fTo:160}),e.noise(.03,.008,.3,.22,[["lowpass",1500]])}},bubbles:{name:"Bubbles",for:"Octopus",fn:e=>{e.noise(.9,0,.5,0,[["lowpass",300,1,700,.5]],.2);for(let t=0;t<22;t++){let i=e.R(.02,.8),s=e.R(350,900);e.tone("sine",s,.05,e.R(.3,.6),i,{fTo:s*2.2,glide:.035,attack:.002})}}},thunder:{name:"Close thunder",for:"Upset on time",dur:2.8,fn:e=>{for(let t=0;t<16;t++)e.noise(.012,.004,e.R(.4,.9),e.R(0,.12),[["highpass",2500]]);e.noise(.18,.04,1.8,.1,[["lowpass",2500]]),e.tone("sine",60,.6,1.4,.1,{fTo:35}),e.noise(2.3,.7,2.4,.15,[["lowpass",200,1,null,.2,[1.8,60]]],.08)}},queenSac:{name:"Fire roar",for:"Queen sac",dur:2.2,fn:e=>{e.tone("sine",85,.7,1.3,0,{fTo:32,glide:.6}),e.noise(.25,.06,1,0,[["lowpass",600]]),e.noise(1.6,0,.6,.02,[["bandpass",500,.8,1400,.3,[6,250]]],.15),e.noise(1,0,.45,.28,[["bandpass",900,.8,300,.9]],.1);for(let t=0;t<30;t++)e.noise(.01,.003,e.R(.2,.55),e.R(.05,1.7),[["highpass",2500]])}}},I=[{name:"Underpromotion A: sad trombone",for:"Underpromotion",tier:"legendary",pct:"0.23%",note:"\u201CWah wah wah wahhh\u201D: you could have had a queen.",dur:2.1,fn:e=>{[[294,0,.3],[277,.34,.3],[262,.68,.3],[247,1.02,.9]].forEach(([t,i,s],C)=>{e.tone("sawtooth",t,s,.6,i,{attack:.03,filters:[["lowpass",1300,2,700,s,[5,C===3?250:120]]],vibrato:C===3?[5.5,6]:null,fTo:C===3?t*.94:null})})}},{name:"Underpromotion B: slide whistle",for:"Underpromotion",tier:"legendary",pct:"0.23%",note:"A small glass crack as the ghost queen breaks, then a slide whistle falling to the piece really chosen.",fn:e=>{e.noise(.12,.03,.6,0,[["highpass",2200]]);for(let t=0;t<8;t++)e.noise(.015,.003,e.R(4,8),e.R(.01,.25),[["bandpass",e.R(3e3,7e3),30]]);e.tone("sine",1500,.7,.55,.28,{fTo:420,glide:.65,attack:.03,vibrato:[7,25]})}},{name:"Check A: bell",for:"Check",tier:"common",pct:"most games",note:"A single small bell ding, short and clean.",dur:.8,level:.7,fn:e=>{e.metal(1320,.6,1,0,[1,2.76,5.4]),e.noise(.01,.003,.3,0,[["highpass",3e3]])}},{name:"Check B: sword",for:"Check",tier:"common",pct:"most games",note:"A quick blade \u201Cshing\u201D, as if drawn at the king.",dur:.7,level:.7,fn:e=>{e.noise(.18,0,.6,0,[["bandpass",2500,4,7e3,.15]],.04),e.metal(2600,.4,.5,.06,[1,1.51,2.31])}},{name:"Check C: alert",for:"Check",tier:"common",pct:"most games",note:"Two quick rising beeps, a soft warning.",dur:.5,level:.6,fn:e=>{e.tone("triangle",880,.07,.8,0,{attack:.005}),e.tone("triangle",1175,.1,.8,.09,{attack:.005})}},{name:"Check D: thump",for:"Check",tier:"common",pct:"most games",note:"A low, tense drum hit: weight rather than ring.",dur:.6,level:.75,fn:e=>{e.tone("sine",110,.3,1,0,{fTo:60,glide:.2,attack:.002}),e.noise(.05,.015,.4,0,[["lowpass",800]])}},{name:"Pigs A: two oinks",for:"Pigs on the 7th",tier:"rare",pct:"2.5%",file:"/assets/sounds/pig-oinks.mp3",note:"Two farm-pig oinks. \u201CMudchute pig\u201D 1 and 2 by Secretlondon, CC BY-SA 3.0."},{name:"Pigs B: grunt",for:"Pigs on the 7th",tier:"rare",pct:"2.5%",file:"/assets/sounds/pig-grunt.mp3",note:"A deep pig grunt. \u201CPig grunt\u201D by erdie, CC BY 3.0."},{name:"Pigs C: piglet squeal",for:"Pigs on the 7th",tier:"rare",pct:"2.5%",file:"/assets/sounds/pig-squeal.mp3",note:"A squealing piglet. By Foleyhaven, CC0 (free, no credit needed)."},{name:"Pigs D: quick snorts",for:"Pigs on the 7th",tier:"rare",pct:"2.5%",file:"/assets/sounds/pig-snorts.mp3",note:"Two short snorty oinks. \u201CMudchute pig 3\u201D by Secretlondon, CC BY-SA 3.0."}];var q,$={},j=()=>q||=new AudioContext;async function z(e){await j().resume();let t=q.createBufferSource();t.buffer=e.file?await($[e.file]||=fetch(e.file).then(s=>s.arrayBuffer()).then(s=>q.decodeAudioData(s))):await D(q.sampleRate,e);let i=q.createGain();i.gain.value=+document.getElementById("vol").value,t.connect(i).connect(q.destination),t.start()}function V(e,t){for(let i of t){let s=document.createElement("div");s.className="row",s.innerHTML='<div class="txt"><b></b><small></small></div><button>\u25B6 Play</button>',s.querySelector("b").textContent=i.name,i.tier&&s.querySelector("b").insertAdjacentHTML("beforeend",`<span class="tag ${i.tier}">${i.tier} \xB7 ${i.pct}</span>`),s.querySelector("small").textContent=i.note||`Plays for: ${i.for}`,s.querySelector("button").onclick=()=>z(i),e.append(s)}}V(document.getElementById("inuse"),Object.values(P));V(document.getElementById("ideas"),I);
 </script>
 </body>
 </html>

@@ -349,3 +349,5 @@ body.stream-awake .stream-controls { opacity: 1; pointer-events: auto; }
 .stream-stage.vertical .stream-board { left: 138px; top: 100px; }
 .stream-stage.vertical .stream-bingo { left: 160px; top: 1110px; width: 779px; height: 728px; overflow: hidden; transform-origin: 0 0; transform: scale(0.9756); }
 .stream-stage.vertical .stream-bingo iframe { position: absolute; left: -24px; top: -124px; width: 827px; height: 937px; }
+
+.an-preset-head { margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: #9fb3d1; }
