@@ -98,6 +98,8 @@ export class WatchView {
     this.error = '';
     this.hillShown = false;
     this.guessed = false;        // ended on a guessed time out, before (or without) Lichess saying so
+    this.pending = [];           // bingo announcements held back until a guessed time out is confirmed
+    this.clocksOn = false;       // both players have made their first move (bothMoved)
     this.fens = [];              // the last few positions before this.fen, oldest first (for sacrifices)
     this.seen = {};              // moments shown this game, for repeat cooldowns (moments.js COOLDOWN)
     this.zugShown = false;       // zugzwang shown this game (once is plenty)
@@ -197,7 +199,8 @@ export class WatchView {
       // what has already fired in it, so once-a-game effects (time scramble, frozen pawns, pigs, endgames) and the
       // doubled-rooks cooldown don't start over.
       const same = !!d.id && d.id === this.gameId;
-      const keep = same && { seen: this.seen, zugShown: this.zugShown, hillShown: this.hillShown, incSeen: this.incSeen, fens: this.fens };
+      const keep = same && { seen: this.seen, zugShown: this.zugShown, hillShown: this.hillShown, incSeen: this.incSeen, fens: this.fens, clocksOn: this.clocksOn };
+      if (!same) this.pending?.forEach((msg) => announce(msg));   // a guessed time out nobody contradicted
       this.reset();
       if (keep) Object.assign(this, keep);
       this.flipped = keepFlip;
@@ -231,7 +234,7 @@ export class WatchView {
 
   update(d) {
     // A move after a guessed time out: the guess was wrong (just lag), so the game is back on.
-    if (this.guessed && d.lm && d.fen !== this.fen) { this.guessed = false; this.status = 'started'; this.winner = null; }
+    if (this.guessed && d.lm && d.fen !== this.fen) { this.guessed = false; this.status = 'started'; this.winner = null; this.pending = []; this.markWinner(); }
     if (typeof d.wc === 'number') {
       if (this.clock && (d.wc > this.clock.wc + 0.05 || d.bc > this.clock.bc + 0.05)) this.incSeen = true;
       this.clock = { wc: d.wc, bc: d.bc, at: performance.now() };
@@ -295,7 +298,8 @@ export class WatchView {
         if (this.gameId !== id || this.status !== 'outoftime') return;
         this.fx.play({ type: 'upset', winner, square: kingSquare(fen, flagged), sub: u.sub });
         const who = this.players[flagged === 'w' ? 'white' : 'black']?.name;
-        announce({ events: [{ type: 'upset' }], where: `${who ? `${who} was` : 'Was'} ${u.sub.replace(/^(WHITE|BLACK) WAS /, '')}`, speed: this.speed, gameId: id });
+        const msg = { events: [{ type: 'upset' }], where: `${who ? `${who} was` : 'Was'} ${u.sub.replace(/^(WHITE|BLACK) WAS /, '')}`, speed: this.speed, gameId: id };
+        if (this.guessed) this.pending.push(msg); else announce(msg);
       }, Math.max(0, 3600 - (performance.now() - at)));   // after the time-out banner has had its moment
     }).catch(() => {});
   }
@@ -319,10 +323,13 @@ export class WatchView {
     announce({ events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId });
   }
 
-  ended(status, winner) {
+  // guess: a time out the page called itself (guessTimeout); its bingo mark waits until it's confirmed.
+  ended(status, winner, guess = false) {
     if (this.guessed) {
       // Lichess confirms (or corrects) a guessed time out: take its result, without replaying the animation.
       this.guessed = false; this.status = status; this.winner = winner || null;
+      if (status === 'outoftime') this.pending.forEach((msg) => announce(msg));
+      this.pending = [];
       this.markWinner();
       return;
     }
@@ -344,7 +351,8 @@ export class WatchView {
       this.fx.play({ type: 'timeout', winner: w, square: this.fen && kingSquare(this.fen, flagged), sub });
       if (w) this.checkUpset(flagged, w);
       const who = this.players[flagged === 'w' ? 'white' : 'black']?.name;
-      announce({ events: [{ type: 'timeout' }], where: who ? `${who} flagged` : 'Flag fell', speed: this.speed, gameId: this.gameId });
+      const msg = { events: [{ type: 'timeout' }], where: who ? `${who} flagged` : 'Flag fell', speed: this.speed, gameId: this.gameId };
+      if (guess) this.pending.push(msg); else announce(msg);
       return;
     }
     if (status === 'resign') {
@@ -370,8 +378,19 @@ export class WatchView {
   turn() { return (this.fen?.split(' ')[1] || 'w') === 'w' ? 'white' : 'black'; }
 
   // Runs for the side to move; stops at the game's end, including a finished position before Lichess says so.
+  // Lichess starts the clocks only once both players have made a move (each first move has its own ~30 s allowance).
   clockRunning(color) {
-    return this.status === 'started' && this.turn() === color && !!this.fen && !!this.lastMove && !this.over && !this.hillShown;
+    return this.status === 'started' && this.turn() === color && !!this.fen && !!this.lastMove && !this.over && !this.hillShown && this.bothMoved();
+  }
+
+  // Has each side moved at least once? TV FENs often lack move numbers, so look for a piece off its starting square.
+  // Once true it stays true for the game (a knight going out and back is still a game under way).
+  bothMoved() {
+    if (this.clocksOn) return true;
+    const rows = (this.fen || '').split(' ')[0].split('/');
+    const home = (r, want) => (rows[r] || '').replace(/\d/g, (n) => '.'.repeat(+n)) === want;
+    const whiteHome = home(7, 'RNBQKBNR') && home(6, 'PPPPPPPP'), blackHome = home(0, 'rnbqkbnr') && home(1, 'pppppppp');
+    return (this.clocksOn = rows.length === 8 && !whiteHome && !blackHome);
   }
 
   clockMs(color) {
@@ -397,14 +416,16 @@ export class WatchView {
     return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(p.name || '…')}</span>${rating}${materialHtml(this.fen, color)}</div><div class="clock" data-color="${color}">–</div>`;
   }
 
-  // Lichess doesn't always tell TV viewers that a flag fell. If the player to move has been at 0:00 for a second
-  // with no move coming in, and the other player still has at least a second, call it a time out ourselves.
+  // Lichess doesn't always tell TV viewers that a flag fell. If the player to move has been at 0:00 for 1.5 seconds
+  // with no move coming in, and the other player still has at least a second, call it a time out ourselves. Not
+  // before both players have moved (the clocks aren't running), and 1.5 s rather than 1 s for Lichess's lag
+  // allowance and a late feed. Its bingo mark and counts wait until Lichess confirms or the next game starts.
   guessTimeout() {
     if (this.status !== 'started' || !this.lastMove || this.over || this.hillShown) return;
     const mover = this.turn(), other = mover === 'white' ? 'black' : 'white';
     const left = this.clockMs(mover), spare = this.clockMs(other);
-    if (left == null || spare == null || left > -1000 || spare < 1000) return;
-    this.ended('outoftime', other);
+    if (left == null || spare == null || left > -1500 || spare < 1000 || !this.bothMoved()) return;
+    this.ended('outoftime', other, true);
     this.guessed = true;
     this.render();
   }

@@ -41,6 +41,8 @@ if (!PUBLIC) {
   writeFileSync('dist/overlay/index.html', overlay);
   copyFileSync('src/site/setup.html', 'dist/overlay/setup/index.html');
   copyFileSync('src/site/status.html', 'dist/overlay/status/index.html');
+  mkdirSync('dist/sounds', { recursive: true });
+  copyFileSync('src/site/sound-test.html', 'dist/sounds/index.html');   // shatter sound test page
 }
 
 // ----- tactic bingo (one file): the OBS overlay on the private site, the sidebar card on both -----
@@ -59,6 +61,7 @@ writeFileSync(`dist/assets/${jsName}`, playJs);
 writeFileSync(`dist/assets/${cssName}`, playCss);
 writeFileSync('dist/index.html', flavour(readFileSync('src/play/index.html', 'utf8')).replace('__JS__', jsName).replace('__CSS__', cssName).replaceAll('__BRAND__', BRAND));
 cpSync('src/assets/pieces', 'dist/assets/pieces', { recursive: true });
+cpSync('src/assets/sounds', 'dist/assets/sounds', { recursive: true });
 copyFileSync('src/play/favicon.svg', 'dist/favicon.svg');   // tab icon for every page
 
 // ----- analysis engine (public only; the private site uses Hill Lab's copy) -----
