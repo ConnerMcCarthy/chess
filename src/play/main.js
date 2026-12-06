@@ -251,8 +251,10 @@ async function start() {
 function route() {
   const h = location.hash;
   const streamTv = !__PUBLIC__ && h.match(/^#\/stream(?:\/(\w+))?/);
-  if (streamTv) { game?.close(); game = null; analysis?.close(); analysis = null; showStage(streamTv[1]); return; }
+  if (streamTv) { stopStreamControl(); game?.close(); game = null; analysis?.close(); analysis = null; showStage(streamTv[1]); return; }
   hideStage();
+  stopStreamControl();
+  if (!__PUBLIC__ && h === '#/live') { game?.close(); game = null; watch?.close(); watch = null; analysis?.close(); analysis = null; renderStreamControl(); return; }
   const play = h.match(/^#\/game\/(\w+)/);
   const tv = h.match(/^#\/watch\/tv\/(\w+)/);
   const one = h.match(/^#\/watch\/game\/(\w+)(?:\/([\w-]+))?/);
@@ -351,6 +353,95 @@ function renderStreamPill() {
   const el = app.querySelector('.stream-pill .what');
   const tv = watch?.source?.tv;
   if (el && tv) el.textContent = TV_NAMES[tv] || tv;
+}
+
+// ---------- Stream control (#/live, private site): the stream server's Go live / Stop / key ----------
+// Its own page, so the Stream setup page stays a clean picture for capture. Only for the stream owner's Lichess
+// account: server/stream-control.mjs checks the site's Lichess login on every request. The Restream key goes to
+// the server once and is never shown again.
+const SC_LABEL = { live: 'Live', testing: 'Test recording', starting: 'Starting…', off: 'Off', failed: 'Stopped with an error', offline: 'Stream server is off' };
+let ctlTimer = null, ctlFastUntil = 0, ctlOn = false;
+async function streamApi(path, body) {
+  try {
+    const post = body !== undefined;
+    const r = await fetch(`/stream/api/${path}`, {
+      method: post ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${getToken()}`, ...(post && { 'Content-Type': 'application/json' }) },
+      body: post ? JSON.stringify(body) : undefined,
+    });
+    return { httpStatus: r.status, ...(await r.json().catch(() => ({}))) };
+  } catch { return { httpStatus: 0, error: "Couldn't reach the server." }; }
+}
+function stopStreamControl() { ctlOn = false; clearTimeout(ctlTimer); ctlTimer = null; }
+function renderStreamControl() {
+  if (!me) {
+    app.innerHTML = `<section class="panel stream-ctl"><h2>Stream control</h2>
+      <p>Log in with Lichess as the stream owner to start and stop the stream.</p>
+      <button data-sc="login">Log in with Lichess</button></section>`;
+    app.querySelector('[data-sc="login"]').addEventListener('click', () => login());
+    return;
+  }
+  app.innerHTML = `<section class="panel stream-ctl"><h2>Stream control</h2>
+      <p class="sc-status"><i class="sc-dot"></i><b class="sc-state">Checking…</b><span class="sc-since fine"></span></p>
+      <p class="sc-buttons">
+        <button type="button" class="sc-go">Go live</button>
+        <button type="button" class="sc-stop">Stop</button>
+      </p>
+      <form class="sc-key">
+        <label for="sc-key">Restream stream key <span class="sc-keyset fine"></span></label>
+        <span class="sc-keyrow"><input id="sc-key" type="password" placeholder="Paste your stream key" autocomplete="off" spellcheck="false"><button>Save key</button></span>
+        <span class="fine">Sent to the stream server only; it's never shown again. If the stream is running it restarts with the new key.</span>
+      </form>
+      <p class="sc-msg"></p>
+      <p class="fine">Sends the <a href="#/stream">Stream setup</a> picture to Restream from the stream server, horizontal and vertical.</p>
+    </section>`;
+  const sc = app.querySelector('.stream-ctl'), form = sc.querySelector('.sc-key'), input = form.querySelector('input');
+  const msg = (t) => { sc.querySelector('.sc-msg').textContent = t || ''; };
+  let s = {};
+  const render = (r) => {
+    if (!ctlOn) return false;
+    if (r.httpStatus === 403 || r.httpStatus === 401) {
+      sc.innerHTML = `<h2>Stream control</h2><p>${esc(r.error || 'Only the stream owner can control the stream.')}</p>`;
+      stopStreamControl();
+      return false;
+    }
+    if (r.state) s = r;
+    sc.querySelector('.sc-state').textContent = SC_LABEL[s.state] || 'Checking…';
+    sc.querySelector('.sc-dot').className = `sc-dot ${s.state || ''}`;
+    sc.querySelector('.sc-since').textContent = s.since ? ` since ${new Date(s.since.replace(/^\w+ /, '').replace(' UTC', 'Z').replace(' ', 'T')).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+    sc.querySelector('.sc-go').disabled = !(s.state === 'off' || s.state === 'failed') || !s.keySet;
+    sc.querySelector('.sc-stop').disabled = !['live', 'testing', 'starting'].includes(s.state);
+    sc.querySelector('.sc-keyset').textContent = s.keySet ? '· saved ✓' : s.keySet === false ? '· not set' : '';
+    msg(r.error || (s.state === 'off' && !s.keySet ? 'Add your Restream key to go live.' : ''));
+    return true;
+  };
+  const poll = async () => {
+    if (!document.hidden && !(await streamApi('status').then(render))) return;
+    if (ctlOn) ctlTimer = setTimeout(poll, Date.now() < ctlFastUntil ? 2000 : 10000);
+  };
+  const act = async (path, body) => {
+    sc.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    msg('Working…');
+    const r = await streamApi(path, body);
+    sc.querySelectorAll('.sc-key button').forEach((b) => { b.disabled = false; });
+    render(r);
+    ctlFastUntil = Date.now() + 30000;    // check more often while it starts or stops
+    clearTimeout(ctlTimer); if (ctlOn) ctlTimer = setTimeout(poll, 2000);
+  };
+  sc.querySelector('.sc-go').addEventListener('click', () => {
+    if (confirm('Go live on Restream now? Both the horizontal and vertical streams start.')) act('start', {});
+  });
+  sc.querySelector('.sc-stop').addEventListener('click', () => {
+    if (confirm('Stop the stream?')) act('stop', {});
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const key = input.value.trim();
+    input.value = '';
+    if (key) act('key', { key });
+  });
+  ctlOn = true;
+  poll();
 }
 
 // ---------- Tactic Bingo beside the board (game and watch screens) ----------

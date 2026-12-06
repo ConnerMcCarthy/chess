@@ -7,7 +7,7 @@ set -u
 source /etc/chess-stream/env
 CHANNEL=${CHANNEL:-ultraBullet}; FPS=${FPS:-30}; BITRATE=${BITRATE:-6000k}; MODE=${MODE:-live}; TEST_SECONDS=${TEST_SECONDS:-120}
 SITE=${SITE:-https://chess.connermccarthy.com}
-PRESET=${PRESET:-superfast}
+PRESET=${PRESET:-ultrafast}
 # Size of the virtual screen (the Stream setup page scales its 1920x1080 stage to fit). 1920 = 1080p; 1280 = 720p,
 # much less for Chrome to draw and ffmpeg to read. The horizontal output is the screen as is.
 SW=${STAGE_W:-1920}; SH=$(( SW * 9 / 16 ))
@@ -28,17 +28,19 @@ pactl set-default-sink chess
 pactl list short sinks | grep -q chess || { echo "virtual sound card didn't start"; exit 1; }
 
 # Chrome, full screen on the Stream setup page.
-google-chrome --kiosk --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars \
+# Chrome runs at lower priority (CHROME_NICE) so the encoder always gets the CPU it needs: when the server is
+# busy, the page animates a little less smoothly instead of the stream falling behind.
+nice -n "${CHROME_NICE:-10}" google-chrome --kiosk --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars \
   --hide-crash-restore-bubble --disable-session-crashed-bubble --disable-features=Translate,MediaRouter \
   --autoplay-policy=no-user-gesture-required --window-position=0,0 --window-size=$SW,$SH \
   --user-data-dir=$DATA/chrome "$SITE/#/stream/$CHANNEL" >/dev/null 2>&1 &
 sleep 12   # let the page load and the TV game start
 
-# One capture, two outputs. Horizontal: the screen. Vertical (VERT_W x VERT_W*16/9, default 1080x1920): the board with its player bars across
+# One capture, two outputs. Horizontal: the screen. Vertical (VERT_W x VERT_W*16/9, default 900x1600): the board with its player bars across
 # the top, then the Tactic Bingo card and the status pill underneath, cut from the Stream setup stage. Stage
 # positions are for 1920x1080; c() scales them to the screen size.
 c() { echo $(( $1 * SW / 1920 / 2 * 2 )); }
-VW=${VERT_W:-1080}; VH=$(( VW * 16 / 9 / 2 * 2 ))
+VW=${VERT_W:-900}; VH=$(( VW * 16 / 9 / 2 * 2 ))
 BH=$(( VW * 1020 / 803 / 2 * 2 ))              # board column (803x1020 on the stage) at full width
 LH=$(( VH - BH ))                               # what's left underneath
 BW=$(( LH * 827 / 937 / 2 * 2 ))                # bingo card (827x937) at that height
@@ -52,7 +54,11 @@ FC="[0:v]split=2[h][b];[b]split=3[b1][b2][b3];\
 ENC="-c:v libx264 -preset $PRESET -b:v $BITRATE -maxrate $BITRATE -bufsize $BITRATE -x264-params nal-hrd=cbr -pix_fmt yuv420p -g $((FPS*2)) -r $FPS -c:a aac -b:a 160k -ar 48000 -ac 2"
 IN="-thread_queue_size 1024 -f x11grab -framerate $FPS -video_size ${SW}x${SH} -draw_mouse 0 -i :99 -thread_queue_size 1024 -f pulse -i chess.monitor"
 
-if [ "$MODE" = test ] || [ ! -s /etc/chess-stream/key ]; then
+# Restream ingest: the same two URLs the OBS plugin uses, one key for both. The key lives in /etc/chess-stream/key.
+URL_H=${STREAM_URL_H:-rtmp://live.restream.io/horizontal}; URL_V=${STREAM_URL_V:-rtmp://live.restream.io/vertical}
+KEY=$(tr -d ' \r\n' < /etc/chess-stream/key 2>/dev/null)
+
+if [ "$MODE" = test ] || [ -z "$KEY" ]; then
   echo "test mode: recording ${TEST_SECONDS}s to $DATA/test-h.flv and $DATA/test-v.flv"
   ffmpeg -hide_banner -loglevel warning -stats -y $IN -filter_complex "$FC" \
     -map "[h]" -map 1:a $ENC -t "$TEST_SECONDS" -f flv $DATA/test-h.flv \
@@ -60,7 +66,7 @@ if [ "$MODE" = test ] || [ ! -s /etc/chess-stream/key ]; then
   exit 0
 fi
 
-KEY=$(tr -d ' \r\n' < /etc/chess-stream/key)
+echo "live: streaming to $URL_H/<key> and $URL_V/<key>"
 exec ffmpeg -hide_banner -loglevel warning $IN -filter_complex "$FC" \
-  -map "[h]" -map 1:a $ENC -f flv "rtmp://live.restream.io/horizontal/$KEY" \
-  -map "[v]" -map 1:a $ENC -f flv "rtmp://live.restream.io/vertical/$KEY"
+  -map "[h]" -map 1:a $ENC -f flv "$URL_H/$KEY" \
+  -map "[v]" -map 1:a $ENC -f flv "$URL_V/$KEY"

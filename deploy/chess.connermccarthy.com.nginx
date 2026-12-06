@@ -75,6 +75,22 @@ server {
     add_header Cross-Origin-Resource-Policy "same-origin" always;
   }
 
+  # Go live controls on the Stream setup page (server/stream-control.mjs, PM2 chess-stream-control). It checks the
+  # caller's Lichess login itself; X-Real-IP is for its failed-login limit.
+  location ^~ /stream/api/ {
+    proxy_pass http://127.0.0.1:3009;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_read_timeout 60s;
+    client_max_body_size 2k;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+  }
+
   location = /overlay {
     return 301 /overlay/;
   }

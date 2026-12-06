@@ -45,10 +45,10 @@ function load() {
   const raw = localStorage.getItem(KEY);
   if (raw === 'off') return { set: 'off', volume: 0.7 };
   try { const s = JSON.parse(raw); if (s && SOUND_SETS.some(([k]) => k === s.set)) return { set: s.set, volume: Math.min(1, Math.max(0, +s.volume || 0)) }; } catch { /* default */ }
-  // A saved set that no longer exists (the old wood, block, stone and Lichess sets) falls back to Felt.
+  // Default Velvet. A saved set that no longer exists (the old wood, block, stone and Lichess sets) falls back to it.
   let volume = 0.7;
   try { const s = JSON.parse(raw); if (s && typeof s.volume === 'number') volume = Math.min(1, Math.max(0, s.volume)); } catch { /* none */ }
-  return { set: 'felt', volume };
+  return { set: 'velvet', volume };
 }
 export const sound = load();
 export function saveSound() { localStorage.setItem(KEY, JSON.stringify(sound)); prepare(); }

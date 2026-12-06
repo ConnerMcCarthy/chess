@@ -24,4 +24,5 @@ install -m 644 chess-stream.service chess-stream-autostop.service /etc/systemd/s
 systemctl daemon-reload
 systemctl enable chess-stream-autostop.service
 systemctl enable chess-stream.service
+[ -e /etc/chess-stream/key ] || install -m 600 -o streamer -g streamer /dev/null /etc/chess-stream/key
 echo "Done. Add the key to /etc/chess-stream/key, then: sudo systemctl start chess-stream (no key = test recording)."
