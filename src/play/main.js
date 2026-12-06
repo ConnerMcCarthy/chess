@@ -225,8 +225,9 @@ const tcsFor = (variant) => (variant === 'kingOfTheHill' ? RAPID_TCS : CHALLENGE
 
 // ---------- startup ----------
 async function start() {
+  let newLogin = null;
   try {
-    await handleRedirect();
+    newLogin = await handleRedirect();
   } catch (e) {
     notice = e.message;
   }
@@ -235,6 +236,9 @@ async function start() {
     try {
       api = new Lichess(token);
       me = await api.account();
+      // chesseffects.app keeps a list of logins: the server checks the token with Lichess, then stores only the
+      // username and the time (server/status-relay.mjs).
+      if (__PUBLIC__ && newLogin) fetch('/status/api/login', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     } catch (e) {
       api = null; me = null;
       if (e.status === 401) { await logout(); notice = 'Your Lichess login expired. Please log in again.'; }
@@ -337,7 +341,12 @@ function showStage(channel, layout) {
         if (/^[A-Za-z0-9_-]{22,64}$/.test(j?.key || '')) streamTallyKey = j.key;
       }).catch(() => {});
     }
-    streamTimer = setInterval(renderStreamPill, 1000);
+    streamTimer = setInterval(() => {
+      renderStreamPill();
+      // Last resort for a stream left running for hours: if the TV feed has sent nothing for 5 minutes even though
+      // WatchView keeps reconnecting, reload the whole page (the bingo card is kept in localStorage).
+      if (watch?.lastMsg && Date.now() - watch.lastMsg > 5 * 60 * 1000) { console.warn('TV silent for 5 minutes: reloading'); location.reload(); }
+    }, 1000);
   }
   app.querySelector('.stream-controls .channel').value = tv;
   app.querySelector('.stream-controls .layout').value = vertical ? 'vertical' : '';

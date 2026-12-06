@@ -69,6 +69,9 @@ export class WatchView {
     fx.getBoard = () => this.board.rect();
     this.root.addEventListener('click', this.onClick = (e) => this.click(e));
     this.tick = setInterval(() => this.renderClocks(), 100);
+    this.retryMs = 2000;
+    this.lastMsg = Date.now();     // the last message from Lichess (lastData also resets on each reconnect)
+    if (source.tv) this.watchdog = setInterval(() => this.checkStall(), 5000);
     this.render();
     this.renderSeek();
     this.connect();
@@ -125,6 +128,8 @@ export class WatchView {
     this.endAbort?.abort();
     this.endAbort = null;
     clearInterval(this.tick);
+    clearInterval(this.watchdog);
+    clearTimeout(this.retryTimer);
     clearTimeout(this.upsetTimer);
     this.gameId = null;   // pending engine answers (zugzwang, upset) check this
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
@@ -135,23 +140,48 @@ export class WatchView {
     return this.flipped ? (this.baseOrientation === 'white' ? 'black' : 'white') : this.baseOrientation;
   }
 
+  // TV never gives up: a feed that ends, fails (network error) or goes quiet (checkStall) is reopened, waiting a
+  // little longer after each failure (2 s, doubling, at most a minute). Before, a failed feed stopped for good and
+  // the board froze until someone reloaded the page (2026-12-06, after 5.5 hours of stream).
   async connect() {
+    clearTimeout(this.retryTimer);
+    this.abort?.abort();
     const ctl = (this.abort = new AbortController());
+    this.lastData = Date.now();
     const url = this.source.tv
       ? `${HOST}/api/tv/${encodeURIComponent(this.source.tv)}/feed`
       : `${HOST}/api/stream/game/${encodeURIComponent(this.source.game)}`;
     try {
       const res = await fetch(url, { signal: ctl.signal });
       if (!res.ok) throw new Error(res.status === 404 ? 'Game not found.' : res.status === 429 ? 'Lichess rate limit: try again in a minute.' : `HTTP ${res.status}`);
-      await readNdjson(res, (m) => this.onMsg(m));
+      await readNdjson(res, (m) => {
+        if (this.abort !== ctl) return;
+        this.lastData = this.lastMsg = Date.now();
+        this.retryMs = 2000;
+        if (this.error) this.error = '';
+        this.onMsg(m);
+      });
     } catch (e) {
-      if (e.name === 'AbortError') return;
-      this.error = e.message;
+      if (e.name === 'AbortError' || this.abort !== ctl) return;
+      if (!this.source.tv) { this.error = e.message; this.render(); return; }
+      this.error = `${e.message} · reconnecting…`;
       this.render();
-      return;
     }
-    // TV feeds shouldn't end; if one does, reconnect. Single games end when the game does.
-    if (this.abort === ctl && this.source.tv) setTimeout(() => this.abort === ctl && this.connect(), 2000);
+    // TV feeds shouldn't end; if one does (or failed), reconnect. Single games end when the game does.
+    if (this.abort === ctl && this.source.tv) {
+      this.retryTimer = setTimeout(() => this.abort === ctl && this.connect(), this.retryMs);
+      this.retryMs = Math.min(60000, this.retryMs * 2);
+    }
+  }
+
+  // TV only: nothing from the feed for a while (a connection that stalled without closing): reopen it. Fast
+  // channels have a move every few seconds and a new game within seconds; slower ones get longer.
+  checkStall() {
+    const quiet = ['bullet', 'ultraBullet', 'blitz'].includes(this.source.tv) ? 60000 : 180000;
+    if (this.abort && Date.now() - this.lastData > quiet) {
+      console.warn(`TV feed quiet for ${Math.round((Date.now() - this.lastData) / 1000)}s: reconnecting`);
+      this.connect();
+    }
   }
 
   onMsg(m) {

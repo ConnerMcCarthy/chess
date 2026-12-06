@@ -6,6 +6,9 @@
 //   GET  /status/api/<key>/events   text/event-stream; sends the current status, then every change
 //   POST /status/api/<key>/tally    Tactic Bingo counts to add: { speed, add: { fork: 2, ... }, games, moves }
 //   GET  /status/api/<key>/tally    the running totals, per game speed
+//   POST /status/api/login          chesseffects.app after a Lichess login, with the token as a Bearer header. The token is
+//                                   checked with Lichess and then dropped; only the username and the time go into
+//                                   TALLY_DIR/logins.log, one "ISO time<TAB>username" line per login.
 //
 // Statuses live in memory only. Tactic counts (numbers only: tactic ids, games, moves, per speed) are kept in
 // TALLY_DIR (default server/data/) so they survive restarts, for tuning how rare each bingo square is.
@@ -13,7 +16,7 @@
 // Run: PORT=3008 node server/status-relay.mjs   (PM2 name: chess-status; nginx proxies /status/api/)
 
 import http from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -92,7 +95,36 @@ function publish(c, status) {
   for (const res of c.listeners) send(res, status);
 }
 
+// ---------- login log (chesseffects.app) ----------
+const LICHESS = process.env.LICHESS_HOST || 'https://lichess.org';
+const LOGIN_LIMIT = 30;              // logins checked per minute, all callers together
+let loginWindow = 0, loginCount = 0;
+async function logLogin(req, res) {
+  const token = (req.headers.authorization || '').match(/^Bearer ([A-Za-z0-9_-]{10,200})$/)?.[1];
+  if (!token) { res.writeHead(400).end(); return; }
+  const now = Date.now();
+  if (now - loginWindow > 60000) { loginWindow = now; loginCount = 0; }
+  if (++loginCount > LOGIN_LIMIT) { res.writeHead(429).end(); return; }
+  try {
+    const r = await fetch(`${LICHESS}/api/account`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) { res.writeHead(401).end(); return; }
+    const name = String((await r.json()).username || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
+    if (!name) { res.writeHead(401).end(); return; }
+    mkdirSync(TALLY_DIR, { recursive: true });
+    appendFileSync(join(TALLY_DIR, 'logins.log'), `${new Date().toISOString()}\t${name}\n`);
+    res.writeHead(204).end();
+  } catch {
+    res.writeHead(502).end();
+  }
+}
+
 http.createServer((req, res) => {
+  if ((req.url || '').split('?')[0] === '/status/api/login') {
+    if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+    req.resume();
+    logLogin(req, res);
+    return;
+  }
   const m = (req.url || '').split('?')[0].match(/^\/status\/api\/([^/]+)(\/events|\/tally)?$/);
   if (!m || !KEY_RE.test(m[1])) { res.writeHead(404).end(); return; }
   const key = m[1];
