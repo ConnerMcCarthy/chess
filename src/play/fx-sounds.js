@@ -102,15 +102,24 @@ const shatter = (p) => (k) => {
   }
 };
 
+// Ice forming, every pitch scaled by p (0.55 is the one in use). A lower pitch rings a little longer.
+const ice = (p) => (k) => {
+  const ring = 1 / Math.sqrt(p);
+  k.noise(1.55, 0, 0.4, 0, [['bandpass', 5500 * p, 2]], 0.5);
+  for (let i = 0; i < 12; i++) k.metal(k.R(2200, 5200) * p, 0.45 * ring, k.R(0.08, 0.18), 0.11 + i * 0.1 + k.R(0, 0.04));
+  for (let i = 0; i < 10; i++) k.noise(0.01, 0.003, k.R(0.2, 0.5), k.R(0.07, 1.3), [['highpass', 4000 * p]]);
+};
+// The sword, every pitch scaled by p (0.55 is the one in use).
+const sword = (p) => (k) => {
+  k.noise(0.18, 0, 0.6, 0, [['bandpass', 2500 * p, 4, 7000 * p, 0.15]], 0.04);
+  k.metal(2600 * p, 0.4 / Math.sqrt(p), 0.5, 0.06, [1, 1.51, 2.31]);
+};
+
 // In use on the site. Key: the sound's id; `for`: what plays it (sound.js).
 export const IN_USE = {
   shatter: { name: 'Shatter', for: 'Time out (the hourglass breaks)', fn: shatter(0.45) },
   // About 40% slower than the first version and a little quieter (level 0.75).
-  ice: { name: 'Ice forming', for: 'Frozen pawns, Stalemate', dur: 2.2, level: 0.75, fn: (k) => {
-    k.noise(1.55, 0, 0.4, 0, [['bandpass', 5500, 2]], 0.5);
-    for (let i = 0; i < 12; i++) k.metal(k.R(2200, 5200), 0.45, k.R(0.08, 0.18), 0.11 + i * 0.1 + k.R(0, 0.04));
-    for (let i = 0; i < 10; i++) k.noise(0.01, 0.003, k.R(0.2, 0.5), k.R(0.07, 1.3), [['highpass', 4000]]);
-  } },
+  ice: { name: 'Ice forming', for: 'Frozen pawns, Stalemate', dur: 2.5, level: 0.75, fn: ice(0.55) },
   laser: { name: 'Laser zaps', for: 'Double check', fn: (k) => {
     [0, 0.12].forEach((at) => k.tone('square', 1900, 0.2, 0.35, at, { fTo: 180, glide: 0.18, filters: [['lowpass', 4500]] }));
   } },
@@ -146,10 +155,7 @@ export const IN_USE = {
     for (let i = 0; i < 30; i++) k.noise(0.01, 0.003, k.R(0.2, 0.55), k.R(0.05, 1.7), [['highpass', 2500]]);
   } },
   // Many times a game, so short and a little quieter than the rare ones (level 0.7).
-  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', dur: 0.7, level: 0.7, fn: (k) => {
-    k.noise(0.18, 0, 0.6, 0, [['bandpass', 2500, 4, 7000, 0.15]], 0.04);
-    k.metal(2600, 0.4, 0.5, 0.06, [1, 1.51, 2.31]);
-  } },
+  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', dur: 0.9, level: 0.7, fn: sword(0.55) },
   // A recording (a file, not synthesized): “Pig grunt” by erdie, CC BY 3.0, Wikimedia Commons. Played at level 0.55.
   pig: { name: 'Pig grunt', for: 'Pigs on the 7th', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
