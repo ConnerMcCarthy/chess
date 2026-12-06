@@ -1,0 +1,15 @@
+[Unit]
+Description=Chess Effects stream (Lichess TV to Restream, horizontal + vertical)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=streamer
+ExecStart=/opt/chess-stream/stream.sh
+# Restart after a crash or a dropped connection, but not after a finished test recording.
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

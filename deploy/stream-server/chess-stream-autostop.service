@@ -1,0 +1,10 @@
+[Unit]
+Description=Stop this server after MAX_HOURS, so a forgotten stream doesn't run (and bill) all night
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/chess-stream/env
+ExecStart=/bin/sh -c 'shutdown -h +$(( ${MAX_HOURS:-6} * 60 )) "chess-stream auto-stop"'
+
+[Install]
+WantedBy=multi-user.target

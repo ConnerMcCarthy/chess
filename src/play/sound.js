@@ -67,6 +67,9 @@ function unlock() {
   if (ctx.state === 'suspended') ctx.resume();
 }
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, unlock, { capture: true });
+// Start sound without waiting for a click: for the Stream setup page, where a browser on the server never gets one
+// (it runs with autoplay allowed). Elsewhere the browser keeps it paused until the first click, as before.
+export const startSound = unlock;
 
 // Load or render the current set's two sounds ahead of time.
 function prepare() {

@@ -59,3 +59,13 @@ test('engine helpers: zugzwang and upset rules', () => {
   assert.equal(zugzwangCandidate(boardFromFen('8/8/8/8/8/4k3/4p3/4K3 w - - 0 1')), true);
   assert.equal(zugzwangCandidate(boardFromFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')), false);
 });
+
+test('per-game limit: at most 3 doubled rooks a game, other moments untouched', async () => {
+  const { limitPerGame } = await import('../src/moments.js');
+  const seen = {};
+  const fired = [];
+  for (let i = 0; i < 5; i++) fired.push(...limitPerGame([{ type: 'doubledRooks' }, { type: 'pin' }], seen));
+  assert.equal(fired.filter((e) => e.type === 'doubledRooks').length, 3);
+  assert.equal(fired.filter((e) => e.type === 'pin').length, 5);
+  assert.equal(limitPerGame([{ type: 'doubledRooks' }], {}).length, 1);   // a new game starts over
+});

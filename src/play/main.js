@@ -6,7 +6,7 @@ import { WatchView, TV_NAMES } from './watch.js';
 import { AnalysisView } from './analysis.js';
 import { TestApi, TEST_GAMES } from './testgame.js';
 import { HOST } from './lichess.js';
-import { sound, saveSound, withMoveSounds, preview, SOUND_SETS } from './sound.js';
+import { sound, saveSound, withMoveSounds, preview, SOUND_SETS, startSound } from './sound.js';
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
 import { SQUARES, squaresFor } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
@@ -319,6 +319,7 @@ function showStage(channel) {
     addEventListener('resize', fitStream);
     addEventListener('mousemove', wakeStreamControls);
     fitStream();
+    startSound();
     streamTimer = setInterval(renderStreamPill, 1000);
   }
   app.querySelector('.stream-controls select').value = tv;

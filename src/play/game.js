@@ -1,6 +1,7 @@
 // One live game: streams state from Lichess, renders board/clocks/moves, sends moves, fires effects.
 import { Chess } from 'chess.js';
 import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel } from '../events.js';
+import { limitPerGame } from '../moments.js';
 import { Chess960 } from '../chess960.js';
 
 // Tabs of this site tell each other which game they're following (see GameView.connect).
@@ -60,6 +61,7 @@ export class GameView {
     this.chess = new Chess();   // replaced once the game's variant and start position are known
     this.moves = [];             // moves shown on the board (may include our optimistic move)
     this.befores = [];           // the position before each of those moves (FENs), for sacrifices
+    this.seen = {};              // moments shown this game, for per-game limits (moments.js PER_GAME)
     this.status = 'started';
     this.winner = null;
     this.clock = null;           // { wtime, btime, at }
@@ -231,7 +233,7 @@ export class GameView {
         this.fx.play({ type: 'move', from: m.from, to: m.to, color: m.color, piece: 'k' });
         this.fx.play({ type: 'hill', square: m.to, winner: m.color });
       } else {
-        const events = analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess, { earlier });
+        const events = limitPerGame(analyzeMove(before, this.chess.fen(), m.from + m.to + (m.promotion || ''), Chess, { earlier }), this.seen);
         for (const ev of events) this.fx.play(ev);
         const who = this.full?.[m.color === 'w' ? 'white' : 'black'];
         const name = who?.aiLevel ? `AI level ${who.aiLevel}` : who?.name || '';

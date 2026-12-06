@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen, followsFrom, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel } from './events.js';
+import { limitPerGame } from './moments.js';
 import { Effects } from './effects.js';
 import { materialDiff } from './material.js';
 import { DEMO_GAMES } from './demo.js';
@@ -45,6 +46,7 @@ let orientation = cfg.flip ? 'black' : 'white';
 let myColor = null;      // 'white' | 'black' | null when watching someone else
 let prevFen = null;
 let recentFens = [];   // positions before prevFen, oldest first (for sacrifices)
+let seen = {};         // moments shown this game, for per-game limits (moments.js PER_GAME)
 let gameEnded = false;
 let demoRunning = false;
 let feedMode = 'waiting for a game';  // shown in the setup panel only, never on stream
@@ -75,7 +77,7 @@ function handleLine(msg) {
     const fen = msg.fen.includes(' ') ? msg.fen : null;  // stream sends full FENs; guard anyway
     if (fen && prevFen && fen !== prevFen && !(msg.lm && followsFrom(prevFen, fen, msg.lm))) recentFens = [];   // a jump
     if (fen && prevFen && fen !== prevFen && msg.lm) {
-      const events = analyzeMove(prevFen, fen, msg.lm, Chess, { earlier: recentFens });
+      const events = limitPerGame(analyzeMove(prevFen, fen, msg.lm, Chess, { earlier: recentFens }), seen);
       for (const ev of events) fx.play(ev);
       recentFens = [...recentFens, prevFen].slice(-4);
       if (events.some((e) => e.type === 'checkmate' || e.type === 'stalemate')) gameEnded = true;
@@ -142,7 +144,7 @@ async function readNdjson(res, onMsg) {
   }
 }
 
-function resetGame() { prevFen = null; recentFens = []; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; movesSeen = 0; }
+function resetGame() { prevFen = null; recentFens = []; seen = {}; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; movesSeen = 0; }
 
 // Low-clock heartbeat from the last clock times, counted down for the side to move. In your own game it follows
 // your clock; when watching someone else (TV) it follows whoever is to move.
@@ -248,7 +250,7 @@ async function runDemo() {
   for (const g of DEMO_GAMES) {
     const chess = new Chess(g.fen);
     myColor = 'white'; orientation = cfg.flip ? 'black' : 'white';
-    prevFen = null; recentFens = []; gameEnded = false;
+    prevFen = null; recentFens = []; seen = {}; gameEnded = false;
     handleLine({ fen: chess.fen(), wc: 60, bc: 60 });
     for (const [i, san] of g.moves.entries()) {
       await sleep(g.delay || 900);

@@ -4,6 +4,7 @@
 //   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
 import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen, followsFrom, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
+import { limitPerGame } from '../moments.js';
 import { Board } from './board.js';
 import { announce, materialHtml, moveLabel } from './live.js';
 import { HOST, readNdjson } from './lichess.js';
@@ -94,6 +95,7 @@ export class WatchView {
     this.hillShown = false;
     this.guessed = false;        // ended on a guessed time out, before (or without) Lichess saying so
     this.fens = [];              // the last few positions before this.fen, oldest first (for sacrifices)
+    this.seen = {};              // moments shown this game, for per-game limits (moments.js PER_GAME)
     this.zugShown = false;       // zugzwang shown this game (once is plenty)
     if (this.fx) this.fx.lowTime = 0;
   }
@@ -212,7 +214,7 @@ export class WatchView {
         this.fx.play({ type: 'hill', square: kingTo, winner: color });
         this.hillShown = true;
       } else {
-        const events = analyzeMove(prev, fen, lm, Chess, { earlier: this.fens });
+        const events = limitPerGame(analyzeMove(prev, fen, lm, Chess, { earlier: this.fens }), this.seen);
         for (const ev of events) this.fx.play(ev);
         this.announceMove(prev, fen, lm, events);
         if (turnKnown) this.checkZugzwang(fen);

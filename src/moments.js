@@ -159,3 +159,16 @@ export function scoreLabel(score, info) {
   if (info?.mate) return `MATE IN ${Math.abs(info.mate)}`;
   return `${score >= 0 ? '+' : ''}${(score / 100).toFixed(1)}`;
 }
+
+// ---------- per-game limits ----------
+// Some moments can repeat a lot in one game (rooks shuffling back and forth on a file). At most this many of each
+// per game; the rest are dropped. seen: a per-game { type: count } the caller keeps and resets for a new game.
+export const PER_GAME = { doubledRooks: 3 };
+export function limitPerGame(events, seen) {
+  return events.filter((e) => {
+    const max = PER_GAME[e.type];
+    if (max == null) return true;
+    seen[e.type] = (seen[e.type] || 0) + 1;
+    return seen[e.type] <= max;
+  });
+}
