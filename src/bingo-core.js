@@ -30,41 +30,41 @@ export const SQUARES = [
   { id: 'promotion', tier: 'medium', name: 'Promotion', icon: '👑' },                           // 13%
   { id: 'rookFork', tier: 'medium', name: 'Rook fork', icon: ['bR'] },                          // 12%
   { id: 'exchangeSac', tier: 'medium', name: 'The rooook', icon: ['wR', 'bN'] },   // ~16%: any rook sac (exchange 10% + for pawns 7%)
-  { id: 'rookEndgame', tier: 'medium', name: 'Rook endgame', icon: ['wR', 'bR'] },              // 9%
-  { id: 'pawnFork', tier: 'medium', name: 'Pawn fork', icon: ['wP'] },                          // 9%
-  { id: 'royalFork', tier: 'medium', name: 'Royal fork', icon: ['bK', 'bQ'] },                  // 9%
+  { id: 'frozen', tier: 'medium', name: 'Frozen pawns', icon: '🥶' },                             // 2.7%; stream 12/100 games (retiered 2026-12-06)
   // rare
   { id: 'counterattack', tier: 'rare', name: 'Counter­attack', icon: '⚔️' },                     // 7.7%
   { id: 'discoveredCheck', tier: 'rare', name: 'Dis­covered check', icon: ['wR', 'bK'] },        // 7.2%
   { id: 'removeDefender', tier: 'rare', name: 'Defender removed', icon: '🛡️' },                 // ~7%
-  { id: 'trapped', tier: 'rare', name: 'Trapped piece', icon: '🪤' },                           // 6.7%
   { id: 'bishopFork', tier: 'rare', name: 'Bishop fork', icon: ['wB', 'bN'] },                  // 6.6%
   { id: 'tripleFork', tier: 'rare', name: 'Triple fork', icon: '🔱' },                          // 6.5%
-  { id: 'queenSac', tier: 'rare', name: 'Queen sac', icon: ['bQ'] },                            // ~5%
   { id: 'queenTrade', tier: 'rare', name: 'Queen trade', icon: ['wQ', 'bQ'] },                  // 4.6%
   { id: 'enPassant', tier: 'rare', name: 'En passant', icon: ['wP', 'bP'] },                    // 3.4%
   { id: 'draw', tier: 'rare', name: 'Draw', icon: '🤝' },                                       // ~2.8% est.
-  { id: 'frozen', tier: 'rare', name: 'Frozen pawns', icon: '🥶' },                             // 2.7%
   { id: 'noEscape', tier: 'rare', name: 'No escape', icon: ['wP'] },                            // 2.5%
   { id: 'pigs', tier: 'rare', name: 'Pigs on the 7th', icon: '🐷' },                            // 2.5%
-  { id: 'tripled', tier: 'rare', name: 'Tripled pawns', icon: ['wP', 'wP', 'wP'] },             // 2.4%
   { id: 'backRank', tier: 'rare', name: 'Back-rank mate', icon: ['bR'] },                       // 2.4%
-  { id: 'bishopKnight', tier: 'rare', name: 'Bishop vs knight', icon: ['wB', 'bN'] },           // 2.0%
+  { id: 'rookEndgame', tier: 'rare', name: 'Rook endgame', icon: ['wR', 'bR'] },              // 9%; stream 4.8/100 (retiered 2026-12-06)
+  { id: 'pawnFork', tier: 'rare', name: 'Pawn fork', icon: ['wP'] },                          // 9%; stream 7.0/100 (retiered 2026-12-06)
+  { id: 'royalFork', tier: 'rare', name: 'Royal fork', icon: ['bK', 'bQ'] },                  // 9%; stream 5.7/100 (retiered 2026-12-06)
+  { id: 'kingFork', tier: 'rare', name: 'King fork', icon: ['wK'] },                       // 1.5%; stream 3.3/100 (retiered 2026-12-06)
+  { id: 'upset', tier: 'rare', name: 'Upset on time', icon: '😱' },                        // est.; stream 2.7/100 (retiered 2026-12-06)
   // legendary
   { id: 'doubleCheck', tier: 'legendary', name: 'Double check', icon: ['wQ', 'wN'] },           // 1.7%
-  { id: 'kingFork', tier: 'legendary', name: 'King fork', icon: ['wK'] },                       // 1.5%
   { id: 'queenEndgame', tier: 'legendary', name: 'Queen endgame', icon: ['wQ', 'bQ'] },         // 1.3%
   { id: 'octopus', tier: 'legendary', name: 'Octopus', icon: '🐙' },                            // 1.2%
   { id: 'trappedQueen', tier: 'legendary', name: 'Trapped queen', icon: ['bQ'] },               // 0.9%
   { id: 'kingsDiscovery', tier: 'legendary', name: "King's discovery", icon: ['wK'] },          // 0.6%
   { id: 'castleCheck', tier: 'legendary', name: 'Castle with check', icon: ['wK', 'wR'] },      // 0.5%
   { id: 'stalemate', tier: 'legendary', name: 'Stalemate', icon: '🧊' },                        // 0.5%
-  { id: 'upset', tier: 'legendary', name: 'Upset on time', icon: '😱' },                        // est.
   { id: 'pawnMate', tier: 'legendary', name: 'Pawn mate', icon: ['bP'] },                       // 0.27%
   { id: 'underpromotion', tier: 'legendary', name: 'Under­promotion', icon: ['wP', 'wN'] },     // 0.23%
   { id: 'smothered', tier: 'legendary', name: 'Smothered mate', icon: ['bN'] },                 // 0.1%
   { id: 'insufficient', tier: 'legendary', name: 'Insuf­ficient material', icon: ['wK', 'bK'] }, // 0.1%
   { id: 'zugzwang', tier: 'legendary', name: 'Zugzwang', icon: '⛓️' },                          // est.
+  { id: 'trapped', tier: 'legendary', name: 'Trapped piece', icon: '🪤' },                           // 6.7%; stream 1.0/100 (retiered 2026-12-06)
+  { id: 'queenSac', tier: 'legendary', name: 'Queen sac', icon: ['bQ'] },                            // ~5%; stream 1.0/100 (retiered 2026-12-06)
+  { id: 'tripled', tier: 'legendary', name: 'Tripled pawns', icon: ['wP', 'wP', 'wP'] },             // 2.4%; stream 1.1/100 (retiered 2026-12-06)
+  { id: 'bishopKnight', tier: 'legendary', name: 'Bishop vs knight', icon: ['wB', 'bN'] },           // 2.0%; stream 1.1/100 (retiered 2026-12-06)
 ];
 export const SQUARE_BY_ID = Object.fromEntries(SQUARES.map((s) => [s.id, s]));
 

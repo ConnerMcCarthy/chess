@@ -71,6 +71,9 @@ if [ "$MODE" = test ] || [ -z "$KEY" ]; then
 fi
 
 echo "live: streaming to $URL_H/<key> and $URL_V/<key>"
-exec ffmpeg -hide_banner -loglevel warning $IN -filter_complex "$FC" \
+# Every 30 s, one health line in the journal (journalctl -u chess-stream | grep stats:). Speed should stay at 1.00x
+# and dropped near 0; a speed under 1 means the server can't keep up and the stream lags.
+STATS='BEGIN { FS = "=" } { v[$1] = $2 } $1 == "progress" { printf "stats: time %s, fps %s, speed %s, dropped %s, duplicated %s, bitrate %s\n", substr(v["out_time"], 1, 8), v["fps"], v["speed"], v["drop_frames"], v["dup_frames"], v["bitrate"]; fflush() }'
+exec ffmpeg -hide_banner -loglevel warning -nostats -stats_period 30 -progress >(awk "$STATS") $IN -filter_complex "$FC" \
   -map "[h]" -map 1:a $ENC -f flv "$URL_H/$KEY" \
   -map "[v]" -map 1:a $ENC -f flv "$URL_V/$KEY"

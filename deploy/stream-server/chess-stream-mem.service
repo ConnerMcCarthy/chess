@@ -1,0 +1,6 @@
+[Unit]
+Description=Log the stream's memory use (mem-sample.sh)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/chess-stream/mem-sample.sh

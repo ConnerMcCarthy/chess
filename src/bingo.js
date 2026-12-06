@@ -153,8 +153,14 @@ function confettiAt(el, n) {
   confetti((r.left + r.width / 2 - s.left) / k, (r.top + r.height / 2 - s.top) / k, n);
 }
 let last = performance.now();
+const MAX_FPS = /embed=1/.test(location.hash) ? 30 : 0;   // in the stream page: ffmpeg captures 30
+let clean = false;
 (function loop(now) {
+  requestAnimationFrame(loop);
+  if (MAX_FPS && now - last < 1000 / MAX_FPS - 4) return;
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!parts.length && clean) return;   // idle and already clear: don't redraw the screen for nothing
+  clean = !parts.length;
   g.setTransform(RES, 0, 0, RES, 0, 0);
   g.clearRect(0, 0, 720, 800);
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -167,7 +173,6 @@ let last = performance.now();
     g.fillStyle = p.c; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.rot * 1.7)) + 1);
     g.restore();
   }
-  requestAnimationFrame(loop);
 })(last);
 
 // ---------- fit the card to the source ----------

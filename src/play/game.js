@@ -532,7 +532,8 @@ export class GameView {
     for (const el of this.root.querySelectorAll('.clock')) {
       const c = el.dataset.color;
       const ms = this.clockMs(c);
-      el.textContent = fmtClock(ms);
+      const txt = fmtClock(ms);
+      if (el.textContent !== txt) el.textContent = txt;   // unchanged: no repaint
       const running = this.clockRunning(c);
       el.classList.toggle('running', running);
       el.classList.toggle('low', ms != null && ms <= low);

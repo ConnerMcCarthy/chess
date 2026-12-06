@@ -1,5 +1,5 @@
 // Effect sounds: every one synthesized in the browser (no files), rendered once to a buffer and replayed.
-// The site plays IN_USE (sound.js); the /sounds/ test page plays these and the CANDIDATES from the same code.
+// The site plays IN_USE (sound.js); the /sounds/ test page plays these and the options below from the same code.
 // Each recipe builds its sound with the helpers below; every sound is normalized to the same peak (0.6).
 
 // Smoothing styles: a master chain after the sound, to take the edge off. lp: low-pass (Hz); shelf: high-shelf cut
@@ -89,11 +89,13 @@ export async function renderFx(rate, recipe, smooth = SMOOTHING[recipe.smooth] |
     }
     return sum;
   };
-  const env = (at, gain, attack, len) => {
+  // hold: seconds at full gain before the decay (a held note); the decay then takes the rest of len.
+  const env = (at, gain, attack, len, hold = 0) => {
     const g = off.createGain();
     g.gain.setValueAtTime(0.0001, at);
     g.gain.linearRampToValueAtTime(gain, at + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + attack + len);
+    if (hold) g.gain.setValueAtTime(gain, at + attack + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + attack + Math.max(len, hold + 0.05));
     return g;
   };
   const k = {
@@ -104,7 +106,7 @@ export async function renderFx(rate, recipe, smooth = SMOOTHING[recipe.smooth] |
       chain(s, filters, at).connect(env(at, gain, attack, len)).connect(out); s.start(at);
     },
     // A tone: oscillator type, frequency (gliding to fTo over glide s), length, gain, start.
-    tone(type, f, len, gain, at = 0, { fTo, glide = len, filters = [], attack = 0.004, vibrato } = {}) {
+    tone(type, f, len, gain, at = 0, { fTo, glide = len, filters = [], attack = 0.004, vibrato, hold = 0 } = {}) {
       const o = off.createOscillator(); o.type = type;
       o.frequency.setValueAtTime(f, at);
       if (fTo) o.frequency.exponentialRampToValueAtTime(fTo, at + glide);
@@ -113,8 +115,20 @@ export async function renderFx(rate, recipe, smooth = SMOOTHING[recipe.smooth] |
         const g = off.createGain(); g.gain.value = vibrato[1];
         l.connect(g).connect(o.frequency); l.start(at); l.stop(at + attack + len + 0.05);
       }
-      chain(o, filters, at).connect(env(at, gain, attack, len)).connect(out);
-      o.start(at); o.stop(at + attack + len + 0.05);
+      chain(o, filters, at).connect(env(at, gain, attack, len, hold)).connect(out);
+      o.start(at); o.stop(at + attack + Math.max(len, hold + 0.05) + 0.05);
+    },
+    // A brass note (trumpet): two slightly detuned saws through a low-pass that opens as the note starts (the
+    // "blat" of a trumpet attack). hold: seconds held before it fades; vib: vibrato on long notes; dark: 0..1 mellower.
+    // rip: start this many times lower and slide up into the note; wah: [rate Hz, depth] a mute opening and closing.
+    brass(f, at, len, gain = 0.5, { hold = 0, vib = false, dark = 0, rip = 0, wah } = {}) {
+      const bright = 6 - dark * 3;
+      const lp = ['lowpass', f * 1.3, wah ? 4 : 1.5, f * bright, 0.06, wah ? [wah[0], f * wah[1]] : undefined];
+      const opts = { attack: 0.025, hold, filters: [lp], vibrato: vib ? [5.5, f * 0.008] : null, ...(rip && { fTo: f, glide: 0.14 }) };
+      const from = rip ? f * rip : f;
+      k.tone('sawtooth', from, len, gain, at, opts);
+      k.tone('sawtooth', from * 1.004, len, gain * 0.6, at, rip ? { ...opts, fTo: f * 1.004 } : opts);
+      k.tone('square', from / 2, len, gain * 0.15, at, { ...opts, ...(rip && { fTo: f / 2 }), filters: [['lowpass', f * 1.5]] });   // body underneath
     },
     // A struck metal or glass object: inharmonic partials.
     metal(f, len, gain, at = 0, ratios = [1, 2.76, 5.4, 8.93]) {
@@ -142,12 +156,12 @@ export async function renderFx(rate, recipe, smooth = SMOOTHING[recipe.smooth] |
 }
 
 // The shatter, every pitch scaled by p (1 was the first version; 0.45 is "Shatter D").
-const shatter = (p) => (k) => {
-  k.noise(0.25, 0.04, 0.9, 0, [['highpass', 1800 * p]]);
-  k.noise(0.15, 0.03, 1.4, 0, [['lowpass', 220 * Math.sqrt(p)]]);
+const shatter = (p, t0 = 0) => (k) => {   // t0: start time, to use it inside another sound
+  k.noise(0.25, 0.04, 0.9, t0, [['highpass', 1800 * p]]);
+  k.noise(0.15, 0.03, 1.4, t0, [['lowpass', 220 * Math.sqrt(p)]]);
   for (let i = 0; i < 26; i++) {
     const at = 0.01 + Math.pow(Math.random(), 1.8) * 0.75;
-    k.noise(0.02 / Math.sqrt(p), 0.003 / Math.sqrt(p), (0.6 + Math.random() * 0.8) * (1 - at) * 12, at, [['bandpass', (2500 + Math.random() * 5500) * p, 25 + Math.random() * 30]]);
+    k.noise(0.02 / Math.sqrt(p), 0.003 / Math.sqrt(p), (0.6 + Math.random() * 0.8) * (1 - at) * 12, t0 + at, [['bandpass', (2500 + Math.random() * 5500) * p, 25 + Math.random() * 30]]);
   }
 };
 
@@ -159,9 +173,9 @@ const ice = (p) => (k) => {
   for (let i = 0; i < 10; i++) k.noise(0.01, 0.003, k.R(0.2, 0.5), k.R(0.07, 1.3), [['highpass', 4000 * p]]);
 };
 // The sword, every pitch scaled by p (0.55 is the one in use).
-const sword = (p) => (k) => {
-  k.noise(0.18, 0, 0.6, 0, [['bandpass', 2500 * p, 4, 7000 * p, 0.15]], 0.04);
-  k.metal(2600 * p, 0.4 / Math.sqrt(p), 0.5, 0.06, [1, 1.51, 2.31]);
+const sword = (p, t0 = 0) => (k) => {
+  k.noise(0.18, 0, 0.6, t0, [['bandpass', 2500 * p, 4, 7000 * p, 0.15]], 0.04);
+  k.metal(2600 * p, 0.4 / Math.sqrt(p), 0.5, t0 + 0.06, [1, 1.51, 2.31]);
 };
 
 // In use on the site. Key: the sound's id; `for`: what plays it (sound.js); smooth: its SMOOTHING style.
@@ -209,16 +223,127 @@ export const IN_USE = {
   pig: { name: 'Pig grunt', for: 'Pigs on the 7th', smooth: 'velvet', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
 
-// Ideas, not on the site yet: two takes on each.
-export const CANDIDATES = [
-  { name: 'Underpromotion A: sad trombone', for: 'Underpromotion', tier: 'legendary', pct: '0.23%', note: '“Wah wah wah wahhh”: you could have had a queen.', dur: 2.1, fn: (k) => {
-    [[294, 0, 0.3], [277, 0.34, 0.3], [262, 0.68, 0.3], [247, 1.02, 0.9]].forEach(([f, at, len], i) => {
-      k.tone('sawtooth', f, len, 0.6, at, { attack: 0.03, filters: [['lowpass', 1300, 2, 700, len, [5, i === 3 ? 250 : 120]]], vibrato: i === 3 ? [5.5, 6] : null, fTo: i === 3 ? f * 0.94 : null });
+// Promotion: a trumpet fanfare, "do do do dooo". Notes as [frequency Hz, start s, length s].
+const N = { C4: 261.63, E4: 329.63, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, C6: 1046.5 };
+const fanfare = (k, notes, { gain = 0.5, dark = 0, step = 0.13, short = 0.09, long = 1.0, t0 = 0, rip = 0, wah } = {}) => {
+  notes.forEach((f, i) => {
+    const last = i === notes.length - 1;
+    k.brass(f, t0 + i * step, last ? long : short, gain, { hold: last ? long * 0.55 : short * 0.5, vib: last && !wah, dark, rip: last ? rip : 0, wah });
+  });
+  return t0 + (notes.length - 1) * step;   // when the long note starts
+};
+// Two trumpets, two notes ("do DO", stepping up): the melody and its harmony a third or more below.
+const duo = (top, low, o = {}) => (k) => { fanfare(k, top, { gain: 0.42, ...o }); fanfare(k, low, { gain: 0.32, ...o }); };
+export const PROMOTION = [
+  { name: 'C1: Do DO, up a fourth (in use)', note: 'Two trumpets: G up to a held C. On the site at half this loudness.', dur: 1.6, fn: duo([N.G4, N.C5], [N.E4, N.G4]) },
+  { name: 'C2: Do … DO, slower', note: 'The same notes with a longer first note and more space.', dur: 1.8, fn: duo([N.G4, N.C5], [N.E4, N.G4], { step: 0.22, short: 0.15 }) },
+  { name: 'C3: Do DO, up a fifth', note: 'C up to a held G: a brighter lift.', dur: 1.6, fn: duo([N.C5, N.G5], [N.G4, N.E5]) },
+  { name: 'C4: Do DO, up an octave', note: 'G up to the G above: the biggest jump.', dur: 1.6, fn: duo([N.G4, N.G5], [N.E4, N.E5]) },
+  { name: 'A: Fanfare', note: 'Do do do dooo: three quick G’s up to a held C.', dur: 1.8, fn: (k) => fanfare(k, [N.G4, N.G4, N.G4, N.C5]) },
+  { name: 'B: Rising', note: 'Climbs the chord: C, E, G, up to a high C.', dur: 1.8, fn: (k) => fanfare(k, [N.C5, N.E5, N.G5, N.C6], { gain: 0.42 }) },
+  { name: 'C: Two trumpets', note: 'A, with a second trumpet a harmony below.', dur: 1.8, fn: (k) => {
+    fanfare(k, [N.G4, N.G4, N.G4, N.C5], { gain: 0.42 });
+    fanfare(k, [N.E4, N.E4, N.E4, N.G4], { gain: 0.32 });
+  } },
+  { name: 'D: Royal', note: 'Slower and fuller, two trumpets with a timpani hit on the last note.', dur: 2.3, fn: (k) => {
+    const o = { step: 0.18, short: 0.12, long: 1.3 };
+    const t = fanfare(k, [N.G4, N.G4, N.G4, N.C5], { gain: 0.42, ...o });
+    fanfare(k, [N.E4, N.E4, N.E4, N.E5], { gain: 0.28, ...o });
+    k.tone('sine', 98, 0.9, 1.1, t, { fTo: 82, attack: 0.005 });
+    k.noise(0.25, 0.08, 0.5, t, [['lowpass', 400]]);
+  } },
+  { name: 'E: Bugle call', note: 'Quick and bright: G, C, E, up to a held G.', dur: 1.8, fn: (k) => fanfare(k, [N.G4, N.C5, N.E5, N.G5], { gain: 0.45, step: 0.11 }) },
+  { name: 'F: Fanfare with sparkles', note: 'A, with chimes and glitter on the last note.', dur: 2, fn: (k) => {
+    const t = fanfare(k, [N.G4, N.G4, N.G4, N.C5]);
+    [N.C6, N.E5 * 2, N.G5 * 2, N.C6 * 2].forEach((f, i) => k.metal(f, 0.6, 0.12, t + 0.05 + i * 0.07, [1, 2.76]));
+    for (let i = 0; i < 14; i++) k.noise(0.01, 0.003, k.R(0.15, 0.35), t + k.R(0.05, 0.9), [['highpass', 6000]]);
+  } },
+  { name: 'G: Mellow horns', note: 'A, softer and rounder, like French horns.', dur: 1.9, fn: (k) => fanfare(k, [N.G4, N.G4, N.G4, N.C5], { dark: 1, step: 0.15, short: 0.11 }) },
+];
+
+// In use: C1 at half the loudness of the test page (level 0.5). Added here, not in IN_USE above, because it needs
+// fanfare() and the notes, defined after IN_USE.
+IN_USE.promotion = { name: 'Two trumpets (do DO)', for: 'Promotion (any piece)', dur: 1.6, level: 0.5, fn: duo([N.G4, N.C5], [N.E4, N.G4]) };
+
+// Checkmate: new sounds in the same spirit as the ones in use (made in the browser, short, a heavy low end, metal,
+// glass and air), none of them copied from another sound.
+const sub = (k, at, f = 50, len = 1.4, gain = 1.2) => k.tone('sine', f, len, gain, at, { fTo: f * 0.6, attack: 0.008 });   // the low body
+function powerDown(k) {   // a tone winding down like a machine switching off
+  k.tone('square', 880, 0.9, 0.25, 0, { fTo: 55, glide: 0.85, attack: 0.01, hold: 0.4, filters: [['lowpass', 3000, 1, 400, 0.85]] });
+  k.tone('sine', 440, 0.9, 0.3, 0, { fTo: 30, glide: 0.85, attack: 0.01, hold: 0.4 });
+}
+export const CHECKMATE = [
+  { name: 'A: Gong', note: 'A big gong swells and shimmers: the end of the reign.', dur: 3.8, fn: (k) => {
+    k.metal(95, 3.2, 0.9, 0, [1, 1.48, 2.03, 2.71, 3.6, 4.4]);
+    k.noise(0.06, 0.02, 0.7, 0, [['lowpass', 800]]);
+    k.noise(2.6, 0.9, 0.35, 0.05, [['bandpass', 2200, 1.5, 900, 2.2, [4, 300]]], 0.4);   // the shimmer swelling in
+    sub(k, 0, 48, 2, 0.9);
+  } },
+  { name: 'B: Orchestra hit', note: 'One huge, dark chord from the whole orchestra, with a timpani underneath.', dur: 2.4, fn: (k) => {
+    [65.4, 98, 130.8, 155.6, 196, 261.6].forEach((f, i) => {   // C minor, low to high
+      k.tone('sawtooth', f, 1.2, 0.3 - i * 0.03, 0, { attack: 0.01, filters: [['lowpass', 3500, 1, 600, 0.8]] });
+      k.tone('sawtooth', f * 1.006, 1.2, 0.2 - i * 0.02, 0, { attack: 0.01, filters: [['lowpass', 3500, 1, 600, 0.8]] });
+    });
+    k.noise(0.12, 0.04, 0.8, 0, [['bandpass', 1800, 0.8]]);
+    sub(k, 0, 70, 1.4, 1.1);
+  } },
+  { name: 'C: Iron gate', note: 'A short creak, then a heavy iron gate slams shut: no way out.', dur: 2.6, fn: (k) => {
+    k.noise(0.45, 0, 14, 0, [['bandpass', 500, 18, 900, 0.45, [11, 120]]], 0.05);   // the creak
+    k.metal(180, 1.6, 0.8, 0.48, [1, 2.32, 3.8, 5.1]);
+    k.noise(0.2, 0.05, 1.1, 0.48, [['lowpass', 2500]]);
+    sub(k, 0.48, 55, 1.5, 1.1);
+  } },
+  { name: 'D: Last heartbeat', note: 'Two heavy heartbeats, then a low tone that fades away.', dur: 3.2, fn: (k) => {
+    [[0, 1], [0.28, 0.8]].forEach(([at, g]) => { k.tone('sine', 62, 0.22, 1.2 * g, at, { fTo: 40, attack: 0.006 }); k.noise(0.05, 0.015, 0.4 * g, at, [['lowpass', 300]]); });
+    k.tone('sine', 110, 2.2, 0.35, 0.75, { attack: 0.3, hold: 0.6, fTo: 98, glide: 2.2 });
+    k.tone('triangle', 220, 2, 0.12, 0.75, { attack: 0.3, hold: 0.4, fTo: 196, glide: 2 });
+  } },
+  { name: 'E: Crystal collapse', note: 'Glassy notes tumble downward and land on a low thud.', dur: 2.4, fn: (k) => {
+    [2093, 1760, 1568, 1319, 1175, 1047, 880, 784].forEach((f, i) => k.metal(f, 0.5, 0.25 - i * 0.015, i * 0.065, [1, 2.76]));
+    k.noise(0.6, 0.2, 0.15, 0, [['highpass', 5000]]);
+    sub(k, 0.55, 52, 1.4, 1.1);
+    k.noise(0.12, 0.04, 0.6, 0.55, [['lowpass', 900]]);
+  } },
+  { name: 'F: Braam', note: 'A deep, movie-trailer brass blast that swells and closes.', dur: 2.6, fn: (k) => {
+    [55, 55 * 1.008, 82.4, 110].forEach((f, i) => k.tone('sawtooth', f, 1.7, i === 3 ? 0.15 : 0.35, 0, { attack: 0.06, hold: 0.5, filters: [['lowpass', 250, 2, 1800, 0.35]] }));
+    sub(k, 0, 45, 2, 1.0);
+  } },
+  { name: 'G: Power down', note: 'Everything winds down like a machine switching off, then a soft thud.', dur: 2.2, fn: (k) => {
+    powerDown(k);
+    sub(k, 0.85, 50, 1.1, 1.0);
+    k.noise(0.1, 0.03, 0.4, 0.85, [['lowpass', 600]]);
+  } },
+  { name: 'G without the thud (in use)', note: 'G, ending as it winds down, as loud as in G. On the site at half this loudness.', dur: 1.2, level: 0.6, fn: (k) => powerDown(k) },
+];
+// In use: G without the thud, half as loud as the wind-down is in G (there the thud sets the peak, so the wind-down
+// plays at 0.6 of it: 0.6 × 0.5 = level 0.3).
+IN_USE.checkmate = { name: 'Power down', for: 'Checkmate', dur: 1.2, level: 0.3, fn: (k) => powerDown(k) };
+
+// Underpromotion: twists on the promotion's "do DO" (two trumpets, G up to C), for the pawn that didn't become a queen.
+const Eb4 = 311.13, Cs4 = 277.18;
+export const UNDERPROMOTION = [
+  { name: 'U1: Plot twist', note: 'Do DO, but the second chord swerves somewhere unexpected (A major instead of C).', dur: 1.6, fn: duo([N.G4, N.A4], [N.E4, Cs4]) },
+  { name: 'U2: Rip up', note: 'Do, then the second note slides up into place like a jazz trumpet, with a glint.', dur: 1.7, fn: (k) => {
+    duo([N.G4, N.C5], [N.E4, N.G4], { rip: 0.7 })(k);
+    [N.C6 * 2, N.G5 * 2].forEach((f, i) => k.metal(f, 0.4, 0.08, 0.3 + i * 0.08, [1, 2.76]));
+  } },
+  { name: 'U3: Wah-wah mute', note: 'Do DO through a plunger mute that wobbles: cheeky.', dur: 1.7, fn: duo([N.G4, N.C5], [N.E4, N.G4], { wah: [6, 2.5] }) },
+  { name: 'U4: And one more', note: 'Do DO … DO! A third note jumps even higher.', dur: 1.9, fn: (k) => {
+    duo([N.G4, N.C5], [N.E4, N.G4], { long: 0.18 })(k);
+    k.brass(N.E5, 0.34, 1.0, 0.42, { hold: 0.55, vib: true });
+    k.brass(N.C5, 0.34, 1.0, 0.32, { hold: 0.55, vib: true });
+  } },
+  { name: 'U5: Mystery', note: 'Do DO in a minor key, darker: “interesting choice…”.', dur: 1.6, fn: duo([N.G4, N.C5], [Eb4, N.G4], { dark: 0.6 }) },
+  { name: 'U6: Knight gallop', note: 'Do DO, then hooves gallop off (most underpromotions are to a knight).', dur: 1.9, fn: (k) => {
+    duo([N.G4, N.C5], [N.E4, N.G4], { long: 0.6 })(k);
+    [0, 0.09, 0.18, 0.36, 0.45, 0.54].forEach((t, i) => {
+      const at = 0.55 + t, f = i % 3 === 2 ? 700 : 900;
+      k.tone('sine', f, 0.04, 0.35 - i * 0.03, at, { fTo: f * 0.6, attack: 0.001 });
+      k.noise(0.02, 0.005, 0.25 - i * 0.02, at, [['bandpass', 2000, 2]]);
     });
   } },
-  { name: 'Underpromotion B: slide whistle', for: 'Underpromotion', tier: 'legendary', pct: '0.23%', note: 'A small glass crack as the ghost queen breaks, then a slide whistle falling to the piece really chosen.', fn: (k) => {
-    k.noise(0.12, 0.03, 0.6, 0, [['highpass', 2200]]);
-    for (let i = 0; i < 8; i++) k.noise(0.015, 0.003, k.R(4, 8), k.R(0.01, 0.25), [['bandpass', k.R(3000, 7000), 30]]);
-    k.tone('sine', 1500, 0.7, 0.55, 0.28, { fTo: 420, glide: 0.65, attack: 0.03, vibrato: [7, 25] });
+  { name: 'U7: Echo', note: 'Do DO, answered by a smaller, higher trumpet in the distance.', dur: 2.2, fn: (k) => {
+    duo([N.G4, N.C5], [N.E4, N.G4], { long: 0.5 })(k);
+    fanfare(k, [N.G5, N.C6], { gain: 0.18, t0: 0.6, long: 0.8, dark: 0.5 });
   } },
 ];

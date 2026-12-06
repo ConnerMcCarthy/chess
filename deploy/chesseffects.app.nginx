@@ -35,6 +35,11 @@ server {
   root /home/ubuntu/chess-webapp-public/dist;
   index index.html;
 
+  # Compress text files: nginx.conf turns gzip on, but only for HTML. (The play script: 230 KB -> about 76 KB.)
+  gzip_types text/css application/javascript text/javascript application/json image/svg+xml application/wasm;
+  gzip_vary on;
+  gzip_comp_level 5;
+
   ssl_certificate /etc/letsencrypt/live/chesseffects.app/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/chesseffects.app/privkey.pem;
   include /etc/letsencrypt/options-ssl-nginx.conf;
@@ -65,6 +70,26 @@ server {
   }
   location ^~ /assets/ {
     expires 7d;
+    # The play script and stylesheet are content-hashed (a new name for every build): cache them for a year.
+    location ~ "^/assets/play-[0-9a-f]{10}\.(js|css)$" {
+      expires off;   # not the 7d above: one Cache-Control header
+      add_header Cache-Control "public, max-age=31536000, immutable";
+      add_header Strict-Transport-Security "max-age=31536000" always;
+      add_header Cross-Origin-Opener-Policy "same-origin" always;
+      add_header Cross-Origin-Embedder-Policy "require-corp" always;
+      add_header Cross-Origin-Resource-Policy "same-origin" always;
+    }
+  }
+  # Login log: the page sends the Lichess token after a login; server/status-relay.mjs (PM2 chess-status) checks it
+  # with Lichess and records only the username and time.
+  location = /status/api/login {
+    proxy_pass http://127.0.0.1:3008;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    client_max_body_size 1k;
+    add_header Cache-Control "no-store" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
   }
   location / {
     try_files $uri $uri/ =404;

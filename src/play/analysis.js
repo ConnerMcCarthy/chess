@@ -67,7 +67,7 @@ export const PRESETS = [
 ];
 
 // The test animations that also play a sound (sound.js FX_SOUND, the time-out shatter, en passant, queen sac).
-const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th'];
+const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th', 'Promotion', 'Underpromotion', 'Checkmate'];
 const presetButtons = (sound) => PRESETS.map((p, i) => [p, i]).filter(([p]) => WITH_SOUND.includes(p.name) === sound)
   .sort(([a], [b]) => (sound ? WITH_SOUND.indexOf(a.name) - WITH_SOUND.indexOf(b.name) : 0))
   .map(([p, i]) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('');

@@ -371,6 +371,7 @@ function showStage(channel, layout) {
   app.querySelector('.stream-controls .channel').value = tv;
   app.querySelector('.stream-controls .layout').value = vertical ? 'vertical' : '';
   stage.classList.toggle('vertical', vertical);
+  fx.maxFps = 30;   // ffmpeg captures 30 frames a second: drawing more is wasted work on the stream server
   app.querySelector('.stream-controls .fine').textContent = `${vertical ? '1080 × 1920' : '1920 × 1080'} · the controls hide when the mouse is still`;
   fitStream();
   if (watch?.source?.tv !== tv) {
@@ -393,6 +394,7 @@ function hideStage() {
   if (!document.body.classList.contains('streaming')) return;
   document.body.classList.remove('streaming');
   clearInterval(streamTimer); clearTimeout(streamIdle);
+  fx.maxFps = 0;
   removeEventListener('resize', fitStream);
   removeEventListener('mousemove', wakeStreamControls);
   watch?.close(); watch = null;

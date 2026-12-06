@@ -81,14 +81,16 @@ export class Effects {
     this.items = [];                   // active effects: {update(dt,t) -> alive, draw(ctx,t)}
     this.shake = 0;
     this.lowTime = 0;                  // 0..1 intensity of the low-clock heartbeat
+    this.maxFps = 0;                   // 0: every display frame; the stream page sets 30 (ffmpeg captures 30)
     this.resize();
     addEventListener('resize', () => this.resize());
     let last = performance.now();
     const loop = (now) => {
+      requestAnimationFrame(loop);
+      if (this.maxFps && now - last < 1000 / this.maxFps - 4) return;   // the 4 ms: don't miss every other frame
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       this.frame(dt, now / 1000);
-      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
@@ -116,6 +118,10 @@ export class Effects {
 
   frame(dt, t) {
     const ctx = this.ctx;
+    // Idle (nothing to draw, canvas already clear): skip the frame. Clearing an empty canvas still makes the
+    // browser redraw the whole screen, about a third of the stream server's Chrome CPU.
+    if (!this.items.length && this.shake <= 0 && !(this.lowTime > 0)) { if (this.idleClean) return; this.idleClean = true; }
+    else this.idleClean = false;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);

@@ -109,8 +109,8 @@ function playNow(buf, level = 1) {
 }
 // Which effect plays which sound.
 // (Also: the shatter on time out, the swish for en passant, Fire roar for a queen sac, the pig grunt for pigs on
-// the 7th and the sword for a check: see withMoveSounds.)
-const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder' };
+// the 7th, the sword for a check and the trumpets for a promotion: see withMoveSounds.)
+const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder', checkmate: 'checkmate' };
 
 // Wrap an Effects instance so each move's events (move, capture, castle, ...) produce one sound.
 // A move's events arrive synchronously, so collect them and decide in a microtask.
@@ -127,6 +127,7 @@ export function withMoveSounds(fx) {
       checkPending.add(ev.type);
     }
     if (ev.type === 'sacrifice' && ev.piece === 'q') playFx('queenSac');
+    if (ev.type === 'promotion') playFx('promotion');
     if (['move', 'capture', 'castle'].includes(ev.type)) {
       if (!pending) {
         pending = new Set();
