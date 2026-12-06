@@ -29,13 +29,12 @@ export const SQUARES = [
   { id: 'skewerCheck', tier: 'medium', name: 'Skewer with check', icon: ['wQ', 'bK'] },         // 13%
   { id: 'promotion', tier: 'medium', name: 'Promotion', icon: '👑' },                           // 13%
   { id: 'rookFork', tier: 'medium', name: 'Rook fork', icon: ['bR'] },                          // 12%
-  { id: 'exchangeSac', tier: 'medium', name: 'The rooook', icon: ['wR', 'bN'] },                // 10%
+  { id: 'exchangeSac', tier: 'medium', name: 'Exchange sac\nThe rooook', icon: ['wR', 'bN'] },   // ~16%: any rook sac (exchange 10% + for pawns 7%)
   { id: 'rookEndgame', tier: 'medium', name: 'Rook endgame', icon: ['wR', 'bR'] },              // 9%
   { id: 'pawnFork', tier: 'medium', name: 'Pawn fork', icon: ['wP'] },                          // 9%
   { id: 'royalFork', tier: 'medium', name: 'Royal fork', icon: ['bK', 'bQ'] },                  // 9%
   // rare
   { id: 'counterattack', tier: 'rare', name: 'Counter­attack', icon: '⚔️' },                     // 7.7%
-  { id: 'rookSac', tier: 'rare', name: 'Rook sac', icon: ['bR', 'wP'] },                        // 7.3%
   { id: 'discoveredCheck', tier: 'rare', name: 'Dis­covered check', icon: ['wR', 'bK'] },        // 7.2%
   { id: 'removeDefender', tier: 'rare', name: 'Defender removed', icon: '🛡️' },                 // ~7%
   { id: 'trapped', tier: 'rare', name: 'Trapped piece', icon: '🪤' },                           // 6.7%
@@ -72,7 +71,7 @@ export const SQUARE_BY_ID = Object.fromEntries(SQUARES.map((s) => [s.id, s]));
 // Squares a move's events mark (analyzeMove output, or a game-end / engine event). A tactic marks its general square
 // and its own kind: a queen fork is a Fork and a Queen fork, a knight sacrifice a Sacrifice and a Knight sac.
 const FORK_BY = { q: 'queenFork', n: 'knightFork', r: 'rookFork', p: 'pawnFork', b: 'bishopFork', k: 'kingFork' };
-const SAC_BY = { n: 'knightSac', b: 'bishopSac', r: 'rookSac', q: 'queenSac' };
+const SAC_BY = { n: 'knightSac', b: 'bishopSac', r: 'exchangeSac', q: 'queenSac' };   // every rook sac is The rooook
 const ENDGAME = { rook: 'rookEndgame', queen: 'queenEndgame', bishopKnight: 'bishopKnight', insufficient: 'insufficient' };
 export function squaresFor(events) {
   const ids = new Set();

@@ -144,7 +144,9 @@ export class WatchView {
   // TV never gives up: a feed that ends, fails (network error) or goes quiet (checkStall) is reopened, waiting a
   // little longer after each failure (2 s, doubling, at most a minute). Before, a failed feed stopped for good and
   // the board froze until someone reloaded the page (2026-12-06, after 5.5 hours of stream).
-  async connect() {
+  async connect(reason = null) {
+    // Count reopened feeds (stalled, ended or failed) in the tactic counts, to see how often the feed drops.
+    if (reason) dispatchEvent(new CustomEvent('chess-feed-reconnect', { detail: { reason, speed: this.source.tv } }));
     clearTimeout(this.retryTimer);
     this.abort?.abort();
     const ctl = (this.abort = new AbortController());
@@ -164,13 +166,14 @@ export class WatchView {
       });
     } catch (e) {
       if (e.name === 'AbortError' || this.abort !== ctl) return;
+      ctl.failed = true;
       if (!this.source.tv) { this.error = e.message; this.render(); return; }
       this.error = `${e.message} · reconnecting…`;
       this.render();
     }
     // TV feeds shouldn't end; if one does (or failed), reconnect. Single games end when the game does.
     if (this.abort === ctl && this.source.tv) {
-      this.retryTimer = setTimeout(() => this.abort === ctl && this.connect(), this.retryMs);
+      this.retryTimer = setTimeout(() => this.abort === ctl && this.connect(ctl.failed ? 'error' : 'ended'), this.retryMs);
       this.retryMs = Math.min(60000, this.retryMs * 2);
     }
   }
@@ -181,7 +184,7 @@ export class WatchView {
     const quiet = ['bullet', 'ultraBullet', 'blitz'].includes(this.source.tv) ? 60000 : 180000;
     if (this.abort && Date.now() - this.lastData > quiet) {
       console.warn(`TV feed quiet for ${Math.round((Date.now() - this.lastData) / 1000)}s: reconnecting`);
-      this.connect();
+      this.connect('stall');
     }
   }
 

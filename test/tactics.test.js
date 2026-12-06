@@ -196,3 +196,15 @@ test('fork: two defended pieces both worth more than the forker', () => {
   // Knight on a defended bishop and knight: an even trade, not a fork.
   assert.deepEqual(tactics('6k1/2b2pp1/4N3/3n4/8/8/8/4K3 b - - 0 1', 'e6'), []);
 });
+
+test('skewer: bishop on a rook with another rook behind', () => {
+  // Bb3 hits the e6 rook; if it steps off the diagonal, the g8 rook falls.
+  const ev = tactics('6rk/8/4r3/8/8/1B6/P7/K7 b - - 0 1', 'b3');
+  const s = ev.find((e) => e.type === 'skewer');
+  assert.ok(s); assert.equal(s.front, 'e6'); assert.equal(s.behind, 'g8');
+});
+
+test('no skewer: rook on a rook with a rook behind (an even trade)', () => {
+  const ev = tactics('k7/8/8/8/R2r3r/8/8/7K b - - 0 1', 'a4');
+  assert.ok(!ev.some((e) => e.type === 'skewer'));
+});

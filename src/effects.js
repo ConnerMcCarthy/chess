@@ -1800,8 +1800,9 @@ export class Effects {
           this.ring(c.x, c.y, { color: '#ff4a3a', maxR: c.s * 2, life: 1.1, width: 8, delay: 0.25 });
           setTimeout(() => this.burst(c.x, c.y, { count: 80, speed: 340, colors: ['#ff4a3a', '#ffd36b', '#ffffff'], gravity: -120, life: 1.6, size: 5 }), 250);
           this.banner('QUEEN SAC!!', '#ff5a3a', 3);
-        } else if (ev.exchange) {
-          this.banner('THE ROOOOK!', col, 2.8, { sub: 'EXCHANGE SAC' });
+        } else if (ev.exchange || ev.piece === 'r') {
+          // Every rook sac is THE ROOOOK!, with what kind on the small line above it.
+          this.banner('THE ROOOOK!', col, 2.8, { sub: ev.exchange ? 'EXCHANGE SAC' : 'ROOK SAC' });
         } else {
           this.banner('SACRIFICE!', col, 2.6);
         }

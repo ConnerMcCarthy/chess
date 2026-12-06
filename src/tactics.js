@@ -129,8 +129,9 @@ export function detectTactics(board, to, { before = null, from = null } = {}) {
         if (t(front) !== 'k' && ['k', 'q', 'r'].includes(t(back)) && (t(back) === 'k' || (bv > fv && relativeOk)) && !breaks) {
           // Pin: the front piece can't (or shouldn't) move off the line.
           events.push({ type: 'pin', square: to, pinned: front, behind: back, color, pinner: kind, absolute: t(back) === 'k' });
-        } else if (['k', 'q', 'r'].includes(t(front)) && t(back) !== 'p' && t(back) !== 'k' && (t(front) === 'k' || (fv > bv && fv > VALUE[kind]))) {
-          // Skewer: the more valuable front piece has to move and leaves the one behind hanging.
+        } else if (['k', 'q', 'r'].includes(t(front)) && t(back) !== 'p' && t(back) !== 'k' && (t(front) === 'k' || (fv > VALUE[kind] && (fv > bv || (fv === bv && t(front) === t(back)))))) {
+          // Skewer: the more valuable front piece has to move and leaves the one behind hanging. Also two equal
+          // pieces in line (a bishop on rook and rook, or queen and queen): whichever moves, the other falls.
           events.push({ type: 'skewer', square: to, front, behind: back, color, piece: kind, check: t(front) === 'k' });
         }
         break;

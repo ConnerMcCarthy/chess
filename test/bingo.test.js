@@ -34,7 +34,7 @@ test('bingo: the new effects mark their squares', () => {
   assert.deepEqual(squaresFor([{ type: 'counterattack' }]), ['counterattack']);
   assert.deepEqual(squaresFor([{ type: 'queenTrade' }, { type: 'fork', piece: 'q', royal: false }]), ['queenTrade', 'fork', 'queenFork']);
   assert.deepEqual(squaresFor([{ type: 'sacrifice', piece: 'r', exchange: true }]), ['sacrifice', 'exchangeSac']);
-  assert.deepEqual(squaresFor([{ type: 'sacrifice', piece: 'r' }]), ['sacrifice', 'rookSac']);
+  assert.deepEqual(squaresFor([{ type: 'sacrifice', piece: 'r' }]), ['sacrifice', 'exchangeSac']);
   assert.deepEqual(squaresFor([{ type: 'sacrifice', piece: 'q' }]), ['sacrifice', 'queenSac']);
   assert.deepEqual(squaresFor([{ type: 'sacrifice', piece: 'n' }]), ['sacrifice', 'knightSac']);
   assert.deepEqual(squaresFor([{ type: 'doubledRooks', line: 'seventh' }]), ['doubledRooks', 'pigs']);

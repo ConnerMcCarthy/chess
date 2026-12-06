@@ -43,7 +43,7 @@ function renderCard() {
   grid.innerHTML = state.order.map((id, i) => {
     const sq = SQUARE_BY_ID[id], h = state.hits[id];
     return `<div class="cell${h ? ' hit' : ''}" data-i="${i}" data-id="${id}"><div class="dab"></div>
-      <div class="ico">${icon(sq)}</div><div class="name">${esc(sq.name)}</div>
+      <div class="ico">${icon(sq)}</div><div class="name">${esc(sq.name).replace(/\n/g, '<br>')}</div>
       <div class="where">${h ? esc(h.where) : ''}</div><div class="count${h?.n > 1 ? ' show' : ''}">×${h?.n || 0}</div></div>`;
   }).join('');
   renderFooter();
@@ -99,7 +99,7 @@ function nextToast() {
   if (toasting || !queue.length) return;
   toasting = true;
   const { id, where } = queue.shift();
-  toastEl.innerHTML = `${esc(SQUARE_BY_ID[id].name.replace('­', ''))}!<small>${esc(where)}</small>`;
+  toastEl.innerHTML = `${esc(SQUARE_BY_ID[id].name.replace('­', '').replace(/\n/g, ' · '))}!<small>${esc(where)}</small>`;
   toastEl.classList.add('show');
   setTimeout(() => { toastEl.classList.remove('show'); setTimeout(() => { toasting = false; nextToast(); }, 350); }, 2400);
 }

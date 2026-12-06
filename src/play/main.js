@@ -96,7 +96,7 @@ async function loadTally() {
     const total = (id) => speeds.reduce((n, [, s]) => n + (s.tactics[id] || 0), 0);
     const rows = [...SQUARES].sort((a, b) => total(b.id) - total(a.id)).map((sq) => {
       const n = total(sq.id);
-      return `<tr><td>${esc(sq.name.replace('\u00ad', ''))}</td><td class="tier ${sq.tier}">${sq.tier}</td><td>${n}</td><td>${games ? (n / games).toFixed(2) : '–'}</td></tr>`;
+      return `<tr><td>${esc(sq.name.replace('\u00ad', '').replace(/\n/g, ' · '))}</td><td class="tier ${sq.tier}">${sq.tier}</td><td>${n}</td><td>${games ? (n / games).toFixed(2) : '–'}</td></tr>`;
     }).join('');
     box.innerHTML = `<p>${games} games, ${moves} moves (${speeds.filter(([, s]) => s.games).map(([k, s]) => `${esc(k)} ${s.games}`).join(', ') || 'none finished yet'}) since ${esc((t.since || '').slice(0, 10))}</p>
       <table><thead><tr><th>Tactic</th><th>Tier</th><th>Seen</th><th>Per game</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -558,6 +558,11 @@ function attachBingo() {
 // under its own key, given in the page address (?tally=<key>, set by deploy/stream-server/stream.sh).
 let streamTallyKey = (() => { const k = new URLSearchParams(location.search).get('tally'); return !__PUBLIC__ && /^[A-Za-z0-9_-]{22,64}$/.test(k || '') ? k : null; })();
 const recorder = makeRecorder(() => (canStream() ? statusKey() : streamTallyKey && document.body.classList.contains('streaming') ? streamTallyKey : null));
+// Feed reconnects (TV feed stalled, ended or failed), counted as feedStall / feedEnded / feedError.
+addEventListener('chess-feed-reconnect', (e) => {
+  const r = e.detail?.reason || 'other';
+  recorder.record(e.detail?.speed, { all: ['feedReconnect', `feed${r[0].toUpperCase()}${r.slice(1)}`] });
+});
 let countedGame = null;
 addEventListener('chess-live', (e) => {
   const { events, where, speed, gameId, demo } = e.detail;
