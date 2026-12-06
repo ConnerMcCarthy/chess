@@ -321,6 +321,10 @@ IN_USE.checkmate = { name: 'Power down', for: 'Checkmate', dur: 1.2, level: 0.3,
 
 // Underpromotion: twists on the promotion's "do DO" (two trumpets, G up to C), for the pawn that didn't become a queen.
 const Eb4 = 311.13, Cs4 = 277.18;
+function echo(k) {   // U7: the promotion's do DO, answered by a smaller, higher trumpet
+  duo([N.G4, N.C5], [N.E4, N.G4], { long: 0.5 })(k);
+  fanfare(k, [N.G5, N.C6], { gain: 0.18, t0: 0.6, long: 0.8, dark: 0.5 });
+}
 export const UNDERPROMOTION = [
   { name: 'U1: Plot twist', note: 'Do DO, but the second chord swerves somewhere unexpected (A major instead of C).', dur: 1.6, fn: duo([N.G4, N.A4], [N.E4, Cs4]) },
   { name: 'U2: Rip up', note: 'Do, then the second note slides up into place like a jazz trumpet, with a glint.', dur: 1.7, fn: (k) => {
@@ -342,8 +346,7 @@ export const UNDERPROMOTION = [
       k.noise(0.02, 0.005, 0.25 - i * 0.02, at, [['bandpass', 2000, 2]]);
     });
   } },
-  { name: 'U7: Echo', note: 'Do DO, answered by a smaller, higher trumpet in the distance.', dur: 2.2, fn: (k) => {
-    duo([N.G4, N.C5], [N.E4, N.G4], { long: 0.5 })(k);
-    fanfare(k, [N.G5, N.C6], { gain: 0.18, t0: 0.6, long: 0.8, dark: 0.5 });
-  } },
+  { name: 'U7: Echo (in use)', note: 'Do DO, answered by a smaller, higher trumpet in the distance. On the site at half this loudness.', dur: 2.2, fn: echo },
 ];
+// In use: U7 at half the loudness of the test page (level 0.5), like the promotion.
+IN_USE.underpromotion = { name: 'Echo (do DO, do DO)', for: 'Underpromotion (in place of the promotion trumpets)', dur: 2.2, level: 0.5, fn: echo };
