@@ -10,6 +10,7 @@
 //   POST /stream/api/start    start streaming (needs a key)
 //   POST /stream/api/stop     stop streaming
 //   POST /stream/api/key      body { key }: save the Restream key (restarts the stream if it's running)
+//   GET  /stream/api/tally-key  the stream page's tactic-count key (tallyKey in the settings), only to the stream server
 //
 // The key goes to the stream server on SSH's stdin, never on a command line, and is never logged or sent back.
 //
@@ -151,6 +152,10 @@ function start() {
     const path = req.url.split('?')[0].replace(/\/+$/, '');
     if (!path.startsWith('/stream/api/')) return send(res, 404, { error: 'not found' });
 
+    // The stream server's own browser (not logged in) asks for its tactic-count key; only its address gets it.
+    if (req.method === 'GET' && path === '/stream/api/tally-key') {
+      return ip === settings.host && settings.tallyKey ? send(res, 200, { key: settings.tallyKey }) : send(res, 404, { error: 'not found' });
+    }
     if (limiter.locked(ip)) return send(res, 429, { error: 'Too many tries. Try again in 15 minutes.' });
     const owner = await ownerLogin((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     if (owner === null) return send(res, 503, { error: "Couldn't check your Lichess login. Try again in a minute." });

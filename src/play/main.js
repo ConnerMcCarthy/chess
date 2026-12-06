@@ -331,6 +331,12 @@ function showStage(channel, layout) {
     addEventListener('mousemove', wakeStreamControls);
     fitStream();
     startSound();
+    // The stream server's browser (not logged in, no ?tally=): ask for its count key; only its address gets one.
+    if (!__PUBLIC__ && !streamTallyKey && !me) {
+      fetch('/stream/api/tally-key').then((r) => (r.ok ? r.json() : null)).then((j) => {
+        if (/^[A-Za-z0-9_-]{22,64}$/.test(j?.key || '')) streamTallyKey = j.key;
+      }).catch(() => {});
+    }
     streamTimer = setInterval(renderStreamPill, 1000);
   }
   app.querySelector('.stream-controls .channel').value = tv;
@@ -495,7 +501,7 @@ function attachBingo() {
 // Live moves (see live.js): mark the bingo card, and count tactics for tuning the card's tiers (Stream link on,
 // real games only: not the test game). The stream server's browser isn't logged in: its Stream setup page counts
 // under its own key, given in the page address (?tally=<key>, set by deploy/stream-server/stream.sh).
-const streamTallyKey = (() => { const k = new URLSearchParams(location.search).get('tally'); return !__PUBLIC__ && /^[A-Za-z0-9_-]{22,64}$/.test(k || '') ? k : null; })();
+let streamTallyKey = (() => { const k = new URLSearchParams(location.search).get('tally'); return !__PUBLIC__ && /^[A-Za-z0-9_-]{22,64}$/.test(k || '') ? k : null; })();
 const recorder = makeRecorder(() => (canStream() ? statusKey() : streamTallyKey && document.body.classList.contains('streaming') ? streamTallyKey : null));
 let countedGame = null;
 addEventListener('chess-live', (e) => {
