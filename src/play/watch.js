@@ -304,6 +304,8 @@ export class WatchView {
     }).catch(() => {});
   }
 
+  playerNames() { return { white: this.players.white?.name || '', black: this.players.black?.name || '' }; }
+
   get speed() {
     const tvSpeed = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', ultraBullet: 'ultraBullet' }[this.source.tv];
     return this.tc ? speedOf(this.tc.limit, this.tc.increment) : tvSpeed;
@@ -320,7 +322,7 @@ export class WatchView {
     const full = Number(prev.split(' ')[5]);
     const label = full ? moveLabel((full - 1) * 2 + (color === 'w' ? 1 : 2), san) : san;
     const name = this.players[color === 'w' ? 'white' : 'black']?.name;
-    announce({ events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId });
+    announce({ events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId, fen, players: this.playerNames() });
   }
 
   // guess: a time out the page called itself (guessTimeout); its bingo mark waits until it's confirmed.

@@ -114,6 +114,8 @@ export class AnalysisView {
   save() { localStorage.setItem(SAVE, JSON.stringify({ variant: this.variant, nodes: this.nodes, idx: this.idx })); }
 
   reset(variant, fen) {
+    this.stopAuto?.(false);
+    this.replay = null;
     this.variant = variant;
     this.nodes = [{ fen, uci: null, san: null }];
     this.idx = 0;
@@ -144,6 +146,7 @@ export class AnalysisView {
   }
 
   close() {
+    clearTimeout(this.autoTimer);
     this.engine.stop();
     clearInterval(this.fairPlayTimer);
     this.tabs?.close();
@@ -198,6 +201,54 @@ export class AnalysisView {
     this.render();
   }
 
+  // A whole game (from the replay page): start 4 moves before `target`, then step up to it with effects.
+  // replay: { title, moments: [{ idx, name, tier, where }] }, shown above the moves and marked in the move list.
+  loadGame(nodes, target, replay = null) {
+    this.stopAuto(false);
+    this.variant = 'standard';
+    this.nodes = nodes;
+    this.replay = replay;
+    this.idx = Math.max(0, target - 4);
+    this.save();
+    this.render();
+    this.autoTo(target);
+  }
+
+  // Auto-play: one move every 1.1 s, with effects, up to `target`. Any move or click of yours stops it.
+  autoTo(target) {
+    this.stopAuto(false);
+    this.auto = { target };
+    const step = () => {
+      if (!this.auto || !this.board || this.idx >= this.auto.target) { this.auto = null; this.renderReplay(); return; }
+      this.go(this.idx + 1, true);
+      this.autoTimer = setTimeout(step, 1100);
+    };
+    this.autoTimer = setTimeout(step, 900);
+    this.renderReplay();
+  }
+  stopAuto(render = true) {
+    clearTimeout(this.autoTimer);
+    this.auto = null;
+    if (render) this.renderReplay();
+  }
+
+  renderReplay() {
+    const el = this.root.querySelector('.an-replay');
+    if (!el) return;
+    el.hidden = !this.replay;
+    if (!this.replay) return;
+    const ms = this.replay.moments;
+    const here = ms.filter((m) => m.idx === this.idx);
+    const next = ms.find((m) => m.idx > this.idx);
+    const now = here.length
+      ? `<div class="an-rp-now ${here.some((m) => m.tier === 'legendary') ? 'legendary' : 'rare'}">${here.map((m) => `${m.tier === 'legendary' ? '★ ' : ''}${esc(m.name)}`).join(' + ')}<small>${esc(here[0].where)}</small></div>`
+      : `<div class="an-rp-now quiet">${next ? `Next: ${esc(next.name)} in ${next.idx - this.idx} move${next.idx - this.idx > 1 ? 's' : ''}` : 'No more rare tactics in this game'}</div>`;
+    el.innerHTML = `<div class="an-rp-head"><b>Replay</b><span>${esc(this.replay.title)}</span>
+        <button data-rp="toggle" class="small">${this.auto ? '⏸ Stop' : next ? '▶ Play to next' : '▶ Play to end'}</button></div>
+      ${now}
+      <div class="an-rp-chips">${ms.map((m, k) => `<button data-rp="${k}" class="an-rp-chip ${m.tier}${m.idx === this.idx ? ' on' : ''}" title="${esc(m.where)}">${m.tier === 'legendary' ? '★ ' : ''}${esc(m.name)}</button>`).join('')}</div>`;
+  }
+
   preset(p) {
     this.reset(p.variant || 'standard', p.fen);
     this.save();
@@ -217,23 +268,23 @@ export class AnalysisView {
           <div class="player bottom an-turn"></div>
         </div>
         <aside class="side an-side">
-          <div class="status-line"><div class="status">Analysis board</div><div class="info">Move both sides. Effects fire on every move.</div></div>
-          <div class="actions">
+          <div class="an-head"><b>Analysis board</b><label class="check"><input type="checkbox" data-an="fx"> Effects</label></div>
+          <div class="actions an-actions">
             <select data-an="variant" aria-label="Variant">${VARIANTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
-            <button data-an="new">New</button>
-            <button data-an="random960" class="an-960">Random 960</button>
-            <button data-an="flip">Flip</button>
-            <button data-an="prev" title="Back (←)">◀</button><button data-an="next" title="Forward (→), replays the move's effects">▶</button>
-            <label class="check"><input type="checkbox" data-an="fx"> Effects</label>
+            <button data-an="new" class="small">New</button>
+            <button data-an="random960" class="an-960 small">Random 960</button>
+            <button data-an="flip" class="small">Flip</button>
+            <span class="an-step"><button data-an="prev" class="small" title="Back (←)">◀</button><button data-an="next" class="small" title="Forward (→), replays the move's effects">▶</button></span>
           </div>
-          <div class="form an-fen"><input data-an="fen" spellcheck="false" aria-label="FEN"><button data-an="load">Load FEN</button><button data-an="copy" class="ghost">Copy</button></div>
+          <div class="an-fen"><input data-an="fen" spellcheck="false" aria-label="FEN"><button data-an="load" class="small">Load</button><button data-an="copy" class="ghost small">Copy</button></div>
           <section class="an-engine">
             <div class="an-engine-head"><button data-an="engine" class="primary small"></button><span class="an-engine-status fine"></span></div>
             <div class="an-lines"></div>
           </section>
+          <div class="an-replay" hidden></div>
           <ol class="movelist an-moves"></ol>
           <details class="an-presets" open><summary>Test animations</summary>
-            <p class="an-testgame"><a class="button primary small" href="#/test-game">▶ Test game</a> <span class="fine">a scripted rated 10+5 game with several tactics, then highlights</span></p>
+            <p class="an-testgame"><a class="button primary small" href="#/test-game" title="A scripted rated 10+5 game with several tactics, then highlights">▶ Test game</a></p>
             <p class="an-preset-head">🔊 With sound</p>
             <div class="an-preset-grid">${presetButtons(true)}</div>
             <p class="an-preset-head">Effects only</p>
@@ -266,6 +317,7 @@ export class AnalysisView {
     q('.an-turn').innerHTML = `<div class="who"><span class="dot ${chess.turn() === 'w' ? 'white' : 'black'}"></span><span class="name">${esc(turn)}</span></div><div class="fine an-variant">${esc(VARIANTS.find(([k]) => k === this.variant)[1])}</div>`;
 
     this.renderMoves();
+    this.renderReplay();
     this.renderEngine();
     if (this.engineOn) this.analyze();
   }
@@ -276,7 +328,9 @@ export class AnalysisView {
     let n = Number(startFen[5]) || 1;
     const items = [];
     let i = 1;
-    const cell = (k) => (this.nodes[k] ? `<span data-go="${k}" class="${k === this.idx ? 'cur' : ''}">${esc(this.nodes[k].san)}</span>` : '<span></span>');
+    const mom = new Map((this.replay?.moments || []).map((m) => [m.idx, m.tier]));   // replayed game: its rare moments
+    const cls = (k) => [k === this.idx ? 'cur' : '', mom.has(k) ? `mom-${mom.get(k)}` : ''].filter(Boolean).join(' ');
+    const cell = (k) => (this.nodes[k] ? `<span data-go="${k}" class="${cls(k)}">${esc(this.nodes[k].san)}</span>` : '<span></span>');
     if (startFen[1] === 'b' && this.nodes.length > 1) { items.push(`<li value="${n}"><span>…</span>${cell(1)}</li>`); i = 2; n++; }
     for (; i < this.nodes.length; i += 2, n++) items.push(`<li value="${n}">${cell(i)}${cell(i + 1)}</li>`);
     list.innerHTML = items.join('');
@@ -361,6 +415,14 @@ export class AnalysisView {
   // ---------- events ----------
   click(e) {
     const t = e.target;
+    const rp = t.closest('[data-rp]')?.dataset.rp;
+    if (rp === 'toggle') {
+      if (this.auto) return this.stopAuto();
+      const next = this.replay?.moments.find((m) => m.idx > this.idx);
+      return this.autoTo(next ? next.idx : this.nodes.length - 1);
+    }
+    if (rp != null) { const m = this.replay?.moments[Number(rp)]; if (m) { this.stopAuto(false); this.go(Math.max(0, m.idx - 4)); this.autoTo(m.idx); } return; }
+    if (t.closest('[data-go], [data-preset], [data-line], button[data-an]')) this.stopAuto(false);   // you took over
     const go = t.closest('[data-go]');
     if (go) return this.go(Number(go.dataset.go));
     const pre = t.closest('[data-preset]');
@@ -394,6 +456,7 @@ export class AnalysisView {
 
   key(e) {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) this.stopAuto(false);   // you took over
     if (e.key === 'ArrowLeft') this.go(this.idx - 1);
     else if (e.key === 'ArrowRight') this.go(this.idx + 1, true);
     else if (e.key === 'Home' || e.key === 'ArrowUp') this.go(0);

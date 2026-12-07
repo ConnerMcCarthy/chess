@@ -52,6 +52,9 @@ test('counterattack: a pawn push hits a piece while our attacked piece is left h
   assert.equal(ca.threatened, 'd3');
   // Nothing of ours under attack: just a pawn push.
   assert.equal(find(play('4k3/8/8/5n2/8/3B4/6P1/4K3 w - - 0 1', 'g2g4'), 'counterattack'), undefined);
+  // Stream game 41Z8fSba, 39. h5 hits the g6 rook, but the g4 bishop isn't really attacked: the f5 pawn is pinned
+  // to its king by the queen on f3.
+  assert.equal(find(play('6r1/8/p2qpkrp/1p2Rpp1/2pP2BP/2P2Q2/PP3PP1/6K1 w - - 2 39', 'h4h5'), 'counterattack'), undefined);
 });
 
 test('queen sacrifice: Qxf7+ Kxf7', () => {

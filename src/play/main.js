@@ -10,6 +10,7 @@ import { sound, saveSound, withMoveSounds, preview, SOUND_SETS, startSound } fro
 import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcText, variantText } from './status.js';
 import { SQUARES, NOT_MOVES, squaresFor, tacticKeys } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
+import { renderReplays } from './replays.js';
 import { PIECE_SETS, BOARDS, pieceSet, boardTheme, pieceUrl, setLook, applyLook } from './look.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -270,6 +271,7 @@ async function start() {
   route();
 }
 
+let pendingReplay = null;   // a game picked on #/replays, loaded once the analysis board is open
 function route() {
   const h = location.hash;
   const streamTv = !__PUBLIC__ && h.match(/^#\/stream(?:\/(\w+))?(?:\/(vertical))?/);
@@ -283,9 +285,15 @@ function route() {
   if (/^#\/analysis\b/.test(h)) {
     game?.close(); game = null; watch?.close(); watch = null; stopSeek();
     if (!analysis) { analysis = new AnalysisView(app, { fx, api }); analysis.open(); }
+    if (pendingReplay) { analysis.loadGame(pendingReplay.nodes, pendingReplay.target, pendingReplay.replay); pendingReplay = null; }   // from #/replays
     return;
   }
   analysis?.close(); analysis = null;
+  if (!__PUBLIC__ && h === '#/replays') {
+    game?.close(); game = null; watch?.close(); watch = null;
+    renderReplays(app, { onOpen: (r) => { pendingReplay = r; location.hash = '#/analysis'; } });
+    return;
+  }
   if (/^#\/test-game\b/.test(h)) {
     watch?.close(); watch = null;
     startTestGame();
@@ -592,6 +600,20 @@ function startTestGame() {
     onRematch: async () => startTestGame(),
   });
   game.open('test');
+// Rare moments: on the stream page, every rare or legendary square seen is sent with its game and position, so the
+// replay page (#/replays) can list the games worth watching again. Only the stream's own key may write them.
+const TIER_OF = Object.fromEntries(SQUARES.map((sq) => [sq.id, sq.tier]));
+addEventListener('chess-live', (e) => {
+  const { events, where, speed, gameId, demo, fen, players } = e.detail;
+  if (demo || !gameId || !streamTallyKey || !document.body.classList.contains('streaming')) return;
+  const ids = squaresFor(events).filter((id) => TIER_OF[id] === 'rare' || TIER_OF[id] === 'legendary');
+  if (!ids.length) return;
+  fetch(`/status/api/${encodeURIComponent(streamTallyKey)}/moment`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ gameId, speed, fen, where, ids, white: players?.white, black: players?.black }),
+  }).catch(() => { /* lost: only a replay entry */ });
+});
+
   attachBingo();
 }
 const goHome = () => { location.hash = ''; };

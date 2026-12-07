@@ -19,6 +19,8 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, renameSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SQUARES } from '../src/bingo-core.js';
+import { oneIn, ratesFrom, worthReplay } from '../src/play/replays.js';   // the replay page's rarity score
 
 const PORT = Number(process.env.PORT) || 3008;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -77,7 +79,7 @@ function flushTallies() {
   dirty.clear();
 }
 setInterval(flushTallies, 10000);
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { try { flushTallies(); } finally { process.exit(0); } });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { try { flushTallies(); flushMoments(); } finally { process.exit(0); } });
 
 function channel(key, create) {
   let c = channels.get(key);
@@ -94,6 +96,72 @@ function publish(c, status) {
   c.status = status;
   for (const res of c.listeners) send(res, status);
 }
+
+// ---------- rare moments: games where rare and legendary tactics happened, for the replay page ----------
+//   POST /status/api/<stream tally key>/moment  { gameId, speed, fen, where, ids: [square ids], white, black }
+//   GET  /status/api/moments[?all=1]             the games that make the replay list (all=1: every recorded game), newest
+//                                                first, and the total recorded (public: Lichess games are public)
+// Only the stream's own key may write (server/data/stream-control.json), so nobody else can add games to the list.
+const MOMENTS_FILE = join(TALLY_DIR, 'moments.json');
+const MAX_GAMES = 5000, MAX_PER_GAME = 40;   // about 450 bytes a game: 5,000 is about 2.5 MB, several days of streaming
+const RARE = new Map(SQUARES.filter((s) => s.tier === 'rare' || s.tier === 'legendary').map((s) => [s.id, s.tier]));
+let moments = null, momentsDirty = false;
+function loadMoments() {
+  if (!moments) { try { moments = JSON.parse(readFileSync(MOMENTS_FILE, 'utf8')); } catch { moments = { games: [] }; } }
+  return moments;
+}
+function streamKey() {
+  try { return JSON.parse(readFileSync(join(TALLY_DIR, 'stream-control.json'), 'utf8')).tallyKey || null; } catch { return null; }
+}
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+function addMoment(b) {
+  if (!/^[a-zA-Z0-9]{8}$/.test(b.gameId || '')) return false;
+  const ids = (Array.isArray(b.ids) ? b.ids : []).filter((id) => RARE.has(id)).slice(0, 8);
+  if (!ids.length) return false;
+  // The position after the move: the board part is what the replay page looks for (the TV feed may send only that).
+  const fen = /^[1-8pnbrqkPNBRQK/]{15,90}( [wb]( [\w -]{1,30})?)?$/.test(b.fen || '') ? b.fen : null;
+  const m = loadMoments();
+  let g = m.games.find((x) => x.gameId === b.gameId);
+  if (!g) {
+    g = { gameId: b.gameId, speed: SPEEDS.has(b.speed) ? b.speed : 'unknown', white: str(b.white, 40), black: str(b.black, 40), at: new Date().toISOString(), moments: [] };
+    m.games.unshift(g);
+    if (m.games.length > MAX_GAMES) dropLeastRare(m.games);
+  }
+  if (g.moments.length >= MAX_PER_GAME) return true;
+  for (const id of ids) {
+    if (g.moments.some((x) => x.id === id && x.fen === fen)) continue;   // the same moment sent twice (a draw is announced again)
+    g.moments.push({ id, tier: RARE.get(id), fen, where: str(b.where, 80), at: new Date().toISOString() });
+  }
+  momentsDirty = true;
+  return true;
+}
+// Full: drop the least rare game (the same 1-in-N score as the replay page, from the last rarity snapshot), the oldest
+// of equals. Never the game just added (games[0]): it may still get rarer.
+let rates = null, ratesAt = 0;
+function currentRates() {
+  if (!rates || Date.now() - ratesAt > 3600e3) {
+    try { rates = ratesFrom(JSON.parse(readFileSync(join(TALLY_DIR, 'rarity.json'), 'utf8'))); } catch { rates = {}; }
+    ratesAt = Date.now();
+  }
+  return rates;
+}
+function dropLeastRare(games) {
+  const r = currentRates();
+  let worst = -1, low = Infinity;
+  for (let i = games.length - 1; i >= 1; i--) {   // oldest first, so the oldest wins a tie
+    const x = oneIn(games[i], r);
+    if (x < low) { low = x; worst = i; }
+  }
+  if (worst > 0) games.splice(worst, 1);
+}
+function flushMoments() {
+  if (!momentsDirty) return;
+  momentsDirty = false;
+  mkdirSync(TALLY_DIR, { recursive: true });
+  writeFileSync(MOMENTS_FILE + '.tmp', JSON.stringify(moments));
+  renameSync(MOMENTS_FILE + '.tmp', MOMENTS_FILE);
+}
+setInterval(flushMoments, 10000);
 
 // ---------- login log (chesseffects.app) ----------
 const LICHESS = process.env.LICHESS_HOST || 'https://lichess.org';
@@ -125,7 +193,15 @@ http.createServer((req, res) => {
     logLogin(req, res);
     return;
   }
-  const m = (req.url || '').split('?')[0].match(/^\/status\/api\/([^/]+)(\/events|\/tally)?$/);
+  if ((req.url || '').split('?')[0] === '/status/api/moments') {
+    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+    const all = new URLSearchParams((req.url || '').split('?')[1] || '').get('all') === '1';
+    const games = loadMoments().games, r = currentRates();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ total: games.length, games: all ? games : games.filter((g) => worthReplay(g, r)) }));
+    return;
+  }
+  const m = (req.url || '').split('?')[0].match(/^\/status\/api\/([^/]+)(\/events|\/tally|\/moment)?$/);
   if (!m || !KEY_RE.test(m[1])) { res.writeHead(404).end(); return; }
   const key = m[1];
 
@@ -146,6 +222,20 @@ http.createServer((req, res) => {
       if (!b || typeof b !== 'object' || Array.isArray(b)) { res.writeHead(400).end(); return; }
       addTally(key, b);
       res.writeHead(204).end();
+    });
+    return;
+  }
+
+  if (m[2] === '/moment') {
+    if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+    if (key !== streamKey()) { req.resume(); res.writeHead(403).end(); return; }
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (d) => { body += d; if (body.length > MAX_BODY) req.destroy(); });
+    req.on('end', () => {
+      let b;
+      try { b = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
+      res.writeHead(b && typeof b === 'object' && addMoment(b) ? 204 : 400).end();
     });
     return;
   }

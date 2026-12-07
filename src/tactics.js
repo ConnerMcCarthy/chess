@@ -269,7 +269,7 @@ export function counterattack(before, after, from, to, color) {
   const threatened = (board) => Object.keys(board).filter((s) => {
     const p = board[s];
     if (colorOf(p) !== color || ['p', 'k'].includes(typeOf(p))) return false;
-    const hitters = attackersOf(board, s, enemy);
+    const hitters = attackersOf(board, s, enemy).filter((h) => canTake(board, h, s));   // a pinned attacker can't take
     return hitters.length && (hitters.some((h) => VALUE[typeOf(board[h])] < VALUE[typeOf(p)]) || !attackersOf(board, s, color).length);
   });
   const still = threatened(after).filter((s) => threatened(before).includes(s));
@@ -278,6 +278,14 @@ export function counterattack(before, after, from, to, color) {
   if (!targets.length) return null;
   if (attackersOf(after, to, enemy).length && !attackersOf(after, to, color).length) return null;   // the pawn just hangs
   return { type: 'counterattack', square: to, targets, threatened: still[0], color };
+}
+
+// Can the piece on `from` legally take on `to`: its own king isn't left in check (a pinned piece can't).
+function canTake(board, from, to) {
+  const color = colorOf(board[from]), b = { ...board };
+  b[to] = b[from]; delete b[from];
+  const king = Object.keys(b).find((s) => b[s] === (color === 'w' ? 'K' : 'k'));
+  return !king || !attackersOf(b, king, color === 'w' ? 'b' : 'w').length;
 }
 
 function between(a, b) {

@@ -20,7 +20,7 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 18px; border-bottom: 1px solid #1a2233; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; font-size: 18px; }
 .brand .mark { color: var(--accent); }
-nav { display: flex; gap: 14px; flex: 1; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 14px; flex: 1; }
 nav a { color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); }
 .sound-menu { position: relative; }
@@ -144,6 +144,17 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
   .side:has(.watch-seek) { grid-template-rows: none; grid-auto-rows: max-content; }
   .game.with-bingo .bingo-dock { max-height: calc(100vh - 100px); }
   .game, .home { --board: min(calc(100vw - 400px), calc((100vh - 100px) / 1.27)); grid-template-columns: var(--board) 320px; }
+  /* Analysis board (private site): as big as the window allows, slim bars above and below, and exactly 200px of
+     empty space between the board and the sidebar for an OBS crop. 158px = top bar, page padding, the two bars. */
+  html:not(.public) main:has(.game.analysis:not(.with-bingo)) { width: 100%; padding: 8px 16px; }
+  html:not(.public) .game.analysis:not(.with-bingo) { column-gap: 200px; row-gap: 0;
+    --board: min(calc(100vw - 32px - 200px - 360px), calc(100vh - 158px)); grid-template-columns: var(--board) 360px; }
+  html:not(.public) .game.analysis:not(.with-bingo) .side { left: 0; max-height: calc(100vh - 66px); }
+  html:not(.public) .game.analysis .board-col { gap: 6px; }
+  html:not(.public) .game.analysis .player { min-height: 0; padding: 5px 12px; border-radius: 10px; gap: 12px; }
+  html:not(.public) .game.analysis .an-bar { height: 12px; }
+  html:not(.public) .game.analysis .an-score, html:not(.public) .game.analysis .an-turn .an-variant { font-size: 14px; }
+  html:not(.public) .game.analysis .an-turn .who { font-size: 17px; gap: 8px; }
   .side { align-self: stretch; grid-template-rows: auto auto 1fr;
     /* Push only the sidebar right (200px gap in total) without moving the board.
        Narrow windows get less shift so the sidebar never leaves the screen. */
@@ -227,8 +238,14 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 /* the game screen's sidebar rows (auto auto 1fr) don't fit this panel: stack everything from the top */
 .side.an-side { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 90px); padding-right: 4px; }
 .an-side > * { min-width: 0; }
-.an-side .status-line .info { text-transform: none; }
-.an-fen input { flex: 1 1 200px; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.an-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 18px; }
+.an-head .check { margin-top: 0; font-size: 14px; }
+.an-actions { gap: 6px; }
+.an-actions select { font-size: 13px; padding: 4px 6px; }
+.an-step { display: inline-flex; gap: 4px; margin-left: auto; }
+.an-step button { min-width: 38px; }
+.an-fen { display: flex; gap: 6px; align-items: center; }
+.an-fen input { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; padding: 5px 8px; }
 .an-engine { display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .an-engine-head { display: flex; gap: 10px; align-items: center; }
 .an-engine-status { font-size: 12px; }
@@ -239,8 +256,8 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .an-moves span[data-go]:hover { background: #1f2838; }
 .an-moves span.cur { background: #2b5fb8; color: #fff; }
 .an-presets summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
-.an-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.an-preset-grid button { text-align: left; }
+.an-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.an-preset-grid button { text-align: left; font-size: 12px; padding: 4px 8px; line-height: 1.25; }
 .stream-panel hr { border: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 12px 0; }
 .stream-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
 .stream-panel details.tally { margin-top: 10px; font-size: 13px; }
@@ -351,3 +368,18 @@ body.stream-awake .stream-controls { opacity: 1; pointer-events: auto; }
 .stream-stage.vertical .stream-bingo iframe { position: absolute; left: -24px; top: -124px; width: 827px; height: 937px; }
 
 .an-preset-head { margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: #9fb3d1; }
+
+/* Replay of a stream game (#/replays): the rare tactics, the one on the board now, and play / stop */
+.an-replay { background: #141b27; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+.an-rp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.an-rp-head span { flex: 1; color: #9fb3d1; font-size: 13px; }
+.an-rp-now { margin: 8px 0 6px; padding: 8px 10px; border-radius: 8px; font-weight: 900; letter-spacing: 0.03em; text-transform: uppercase; }
+.an-rp-now small { display: block; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: 0.85; margin-top: 2px; }
+.an-rp-now.legendary { background: #4a3214; color: #ffc46b; box-shadow: 0 0 18px rgba(255, 196, 107, 0.35); }
+.an-rp-now.rare { background: #2b3a5c; color: #d2c4ff; box-shadow: 0 0 14px rgba(155, 123, 255, 0.35); }
+.an-rp-now.quiet { background: transparent; color: #8a9bb5; font-weight: 600; text-transform: none; letter-spacing: 0; padding-left: 0; }
+.an-rp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.an-rp-chip { font: 700 12px system-ui; border: 0; border-radius: 8px; padding: 3px 8px; cursor: pointer; }
+.an-rp-chip.legendary { background: #4a3214; color: #ffc46b; } .an-rp-chip.rare { background: #2b3a5c; color: #c9b6ff; }
+.an-rp-chip.on { outline: 2px solid #fff; }
+.an-moves span.mom-legendary { box-shadow: inset 0 0 0 2px #ffc46b; } .an-moves span.mom-rare { box-shadow: inset 0 0 0 2px #b9a6ff; }
