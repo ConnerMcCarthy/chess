@@ -32,9 +32,17 @@
   .few { color: #7d8ca3; font-size: 12px; }
   footer { margin-top: 26px; font-size: 13px; color: #7d8ca3; }
   code { background: #141b27; padding: 1px 5px; border-radius: 5px; }
+  body { flex-direction: column; align-items: center; }
+  .topbar { position: sticky; top: 0; z-index: 5; align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 18px; background: #0b0f17; border-bottom: 1px solid #1a2233; }
+  .topbar .brand { color: #dfe7f3; text-decoration: none; font-weight: 700; font-size: 18px; }
+  .topbar .brand span { color: #ffd36b; }
+  .topbar nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .topbar nav a { color: #8a9bb5; text-decoration: none; }
+  .topbar nav a:hover, .topbar nav a.on { color: #dfe7f3; }
 </style>
 </head>
 <body>
+<header class="topbar"><a class="brand" href="/#"><span>♞</span> Chess</a><nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><a href="/#/stream">Stream setup</a><a href="/#/live">Stream control</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a><a href="/#/replays">Replays</a><a href="/sounds/">Sounds</a><a href="/rarity/" class="on">Rarity</a></nav></header>
 <main>
   <h1>Tactic rarity</h1>
   <p class="lead">How often each bingo square turns up on the stream (Lichess TV), from the stream's own counts.</p>
@@ -63,7 +71,7 @@
   </table>
 
   <footer>Counts are sightings, not games: a tactic seen twice in one game counts twice, so repeatable ones (pins, forks) can pass 100 per 100 games.
-    The page is a snapshot: it changes when <code>npm run rarity</code> runs on the server (or ask Claude to update it).</footer>
+    The page is a snapshot: it changes when <code>npm run rarity</code> runs on the server (or ask Claude to update it).<br>Games with rare tactics: <a href="/#/replays" style="color:#9fb3d1">Replays</a>.</footer>
 </main>
 <script>
 const TIERS = ['common', 'medium', 'rare', 'legendary'];

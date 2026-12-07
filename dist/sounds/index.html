@@ -23,9 +23,17 @@
   button:active { transform: scale(0.96); }
   .vol { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; color: #9fb3d1; }
   footer { margin-top: 26px; font-size: 13px; color: #7d8ca3; }
+  body { flex-direction: column; align-items: center; }
+  .topbar { position: sticky; top: 0; z-index: 5; align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 18px; background: #0b0f17; border-bottom: 1px solid #1a2233; }
+  .topbar .brand { color: #dfe7f3; text-decoration: none; font-weight: 700; font-size: 18px; }
+  .topbar .brand span { color: #ffd36b; }
+  .topbar nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .topbar nav a { color: #8a9bb5; text-decoration: none; }
+  .topbar nav a:hover, .topbar nav a.on { color: #dfe7f3; }
 </style>
 </head>
 <body>
+<header class="topbar"><a class="brand" href="/#"><span>♞</span> Chess</a><nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><a href="/#/stream">Stream setup</a><a href="/#/live">Stream control</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a><a href="/#/replays">Replays</a><a href="/sounds/" class="on">Sounds</a><a href="/rarity/">Rarity</a></nav></header>
 <main>
   <h1>Sound test</h1>
   <p class="lead">Every sound here but the pig grunt is made in the browser, from the same code the site uses.</p>
