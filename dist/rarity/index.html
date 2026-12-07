@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactic rarity</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  body { margin: 0; min-height: 100vh; background: #0b0f17; color: #dfe7f3; font: 15px/1.45 system-ui, sans-serif; display: flex; justify-content: center; }
+  main { width: min(860px, 94vw); padding: 32px 0 60px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  h2 { margin: 30px 0 6px; font-size: 19px; }
+  p.lead { margin: 0 0 6px; color: #9fb3d1; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 6px; }
+  .stat { background: #141b27; border-radius: 12px; padding: 10px 14px; min-width: 120px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat small { color: #8a9bb5; }
+  .bands { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; font-size: 13px; color: #9fb3d1; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 12px 0; color: #9fb3d1; }
+  select { font: 14px system-ui; padding: 6px 8px; border-radius: 8px; background: #141b27; color: #dfe7f3; border: 1px solid #2b3a5c; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a9bb5; padding: 6px 8px; border-bottom: 1px solid #222c3d; }
+  td { padding: 7px 8px; border-bottom: 1px solid #161e2b; }
+  td.num, th.num { text-align: right; }
+  tr.off td { background: rgba(255, 196, 107, 0.06); }
+  .tag { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+  .common { background: #23402f; color: #8fe0a8; } .medium { background: #3a3a22; color: #e6d98a; }
+  .rare { background: #2b3a5c; color: #b9a6ff; } .legendary { background: #4a3214; color: #ffc46b; }
+  .bar { height: 8px; border-radius: 4px; background: #2b3a5c; min-width: 2px; }
+  .barcell { width: 26%; }
+  .arrow { color: #ffc46b; font-weight: 700; white-space: nowrap; }
+  .few { color: #7d8ca3; font-size: 12px; }
+  footer { margin-top: 26px; font-size: 13px; color: #7d8ca3; }
+  code { background: #141b27; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tactic rarity</h1>
+  <p class="lead">How often each bingo square turns up on the stream (Lichess TV), from the stream's own counts.</p>
+  <div class="stats" id="stats"></div>
+  <div class="bands">
+    <span class="tag common">common: 25+ per 100 games</span><span class="tag medium">medium: 8–25</span>
+    <span class="tag rare">rare: 2–8</span><span class="tag legendary">legendary: under 2</span>
+  </div>
+  <div class="controls">
+    <label>Speed <select id="speed"></select></label>
+    <label>Sort <select id="sort"><option value="rate">Most common first</option><option value="tier">By tier now</option><option value="off">Tier mismatches first</option></select></label>
+  </div>
+
+  <h2>Bingo squares</h2>
+  <p class="lead">“Fits” is the tier its rate falls in. Highlighted rows don't match their tier now. Under 10 sightings, the rate can still move a lot.</p>
+  <table>
+    <thead><tr><th>Square</th><th>Tier now</th><th class="num">Seen</th><th class="num">Per 100 games</th><th class="barcell"></th><th>Fits</th></tr></thead>
+    <tbody id="squares"></tbody>
+  </table>
+
+  <h2>Every tactic counted</h2>
+  <p class="lead">Everything the detector counts, finer than the squares (for picking new squares).</p>
+  <table>
+    <thead><tr><th>Tactic key</th><th class="num">Seen</th><th class="num">Per 100 games</th></tr></thead>
+    <tbody id="all"></tbody>
+  </table>
+
+  <footer>Counts are sightings, not games: a tactic seen twice in one game counts twice, so repeatable ones (pins, forks) can pass 100 per 100 games.
+    The page is a snapshot: it changes when <code>npm run rarity</code> runs on the server (or ask Claude to update it).</footer>
+</main>
+<script>
+const TIERS = ['common', 'medium', 'rare', 'legendary'];
+const fits = (r) => (r >= 25 ? 'common' : r >= 8 ? 'medium' : r >= 2 ? 'rare' : 'legendary');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+let data;
+function render() {
+  const s = data.speeds.find((x) => x.speed === document.getElementById('speed').value) || data.speeds[0];
+  if (!s) { document.getElementById('squares').innerHTML = '<tr><td colspan="6">No counts yet.</td></tr>'; return; }
+  const per = (n) => (100 * n) / s.games;
+  document.getElementById('stats').innerHTML = [
+    [s.games.toLocaleString(), 'games'], [s.moves.toLocaleString(), 'moves'],
+    [when(data.made), 'snapshot taken'], [when(data.since), 'counting since'],
+  ].map(([b, t]) => `<div class="stat"><b>${esc(b)}</b><small>${t}</small></div>`).join('');
+  const rows = s.squares.map((q) => ({ ...q, r: per(q.n), fit: fits(per(q.n)) }));
+  const sort = document.getElementById('sort').value;
+  rows.sort((a, b) => sort === 'tier' ? TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || b.r - a.r
+    : sort === 'off' ? ((b.fit !== b.tier) - (a.fit !== a.tier)) || b.r - a.r : b.r - a.r);
+  const max = Math.max(...rows.map((q) => Math.min(q.r, 100)), 1);
+  document.getElementById('squares').innerHTML = rows.map((q) => `<tr class="${q.fit !== q.tier ? 'off' : ''}">
+    <td>${esc(q.name)}</td><td><span class="tag ${q.tier}">${q.tier}</span></td>
+    <td class="num">${q.n}${q.n < 10 ? ' <span class="few">few</span>' : ''}</td><td class="num">${q.r.toFixed(1)}</td>
+    <td class="barcell"><div class="bar" style="width:${(100 * Math.min(q.r, 100)) / max}%"></div></td>
+    <td>${q.fit !== q.tier ? `<span class="arrow">→ </span>` : ''}<span class="tag ${q.fit}">${q.fit}</span></td></tr>`).join('');
+  document.getElementById('all').innerHTML = s.all.map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${n}</td><td class="num">${per(n).toFixed(1)}</td></tr>`).join('');
+}
+fetch('data.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  data = d;
+  document.getElementById('speed').innerHTML = d.speeds.map((s) => `<option value="${esc(s.speed)}">${esc(s.speed)} (${s.games} games)</option>`).join('');
+  for (const id of ['speed', 'sort']) document.getElementById(id).onchange = render;
+  render();
+}).catch(() => { document.getElementById('squares').innerHTML = '<tr><td colspan="6">No snapshot yet: run npm run rarity.</td></tr>'; });
+</script>
+</body>
+</html>
