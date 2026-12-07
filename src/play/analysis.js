@@ -55,6 +55,7 @@ export const PRESETS = [
   { name: 'Exchange sac (The rook)', fen: '6k1/5ppp/5n2/8/8/8/6PP/5RK1 w - - 0 1', moves: ['f1f6', 'g7f6'] },
   { name: 'Rooks doubled', fen: '6k1/pp3ppp/8/8/8/8/PP2RPPP/R5K1 w - - 0 1', move: 'a1e1' },
   { name: 'Pigs on the 7th', fen: '6k1/R4ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', move: 'd1d7' },
+  { name: 'Never play f3', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', move: 'f2f3' },
   { name: 'Frozen pawns', fen: '4k3/8/8/2p1p3/1pPpPp2/1P1P4/5P2/4K3 w - - 0 1', move: 'f2f3' },
   { name: 'Stalemate', fen: '7k/8/6K1/8/8/8/5Q2/8 w - - 0 1', move: 'f2f7' },
   { name: 'Checkmate', fen: 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2', move: 'd8h4' },
@@ -67,7 +68,7 @@ export const PRESETS = [
 ];
 
 // The test animations that also play a sound (sound.js FX_SOUND, the time-out shatter, en passant, queen sac).
-const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th', 'Promotion', 'Underpromotion', 'Checkmate'];
+const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th', 'Promotion', 'Underpromotion', 'Checkmate', 'Exchange sac (The rook)', 'Never play f3'];
 const presetButtons = (sound) => PRESETS.map((p, i) => [p, i]).filter(([p]) => WITH_SOUND.includes(p.name) === sound)
   .sort(([a], [b]) => (sound ? WITH_SOUND.indexOf(a.name) - WITH_SOUND.indexOf(b.name) : 0))
   .map(([p, i]) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('');

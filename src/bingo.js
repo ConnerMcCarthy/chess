@@ -38,11 +38,12 @@ let state = loadState();
 const save = () => { if (!demo) localStorage.setItem(STORE, JSON.stringify(state)); };
 save();
 
-const icon = (sq) => (Array.isArray(sq.icon) ? sq.icon.map((p) => `<img src="/assets/pieces/cburnett/${p}.svg" alt="">`).join('') : esc(sq.icon));
+// White pieces only: black ones are hard to see on the dark card.
+const icon = (sq) => (Array.isArray(sq.icon) ? sq.icon.map((p) => `<img src="/assets/pieces/cburnett/w${p.slice(1)}.svg" alt="">`).join('') : esc(sq.icon));
 function renderCard() {
   grid.innerHTML = state.order.map((id, i) => {
     const sq = SQUARE_BY_ID[id], h = state.hits[id];
-    return `<div class="cell${h ? ' hit' : ''}" data-i="${i}" data-id="${id}">
+    return `<div class="cell${h ? ' hit' : ''}${sq.tier === 'legendary' || sq.tier === 'rare' ? ` ${sq.tier}` : ''}" data-i="${i}" data-id="${id}">
       <div class="ico">${icon(sq)}</div><div class="name">${esc(sq.name).replace(/\n/g, '<br>')}</div>
       <div class="where">${h ? esc(h.where) : ''}</div><div class="count${h?.n > 1 ? ' show' : ''}">×${h?.n || 0}</div></div>`;
   }).join('');
@@ -87,10 +88,23 @@ function mark(ids, where) {
     if (fresh.includes(id)) confettiAt(el, 50);   // the square lights up; no pop-up with the name
   }
   renderFooter();
+  // The legendary square, hit for the first time: its own pop-up first (a BINGO! from the same move waits for it).
+  const legend = fresh.find((id) => SQUARE_BY_ID[id].tier === 'legendary');
+  if (legend) showLegendary(legend);
+  const wait = legend ? 2700 : 700;
   if (newLines.length) {
-    setTimeout(() => celebrate(newLines), 700);
-    setTimeout(dealNewCard, 700 + 3600);   // after the BINGO! animation: a fresh card
+    setTimeout(() => celebrate(newLines), wait);
+    setTimeout(dealNewCard, wait + 3600);   // after the BINGO! animation: a fresh card
   }
+}
+const legendEl = $('#legend');
+function showLegendary(id) {
+  legendEl.querySelector('.n').textContent = SQUARE_BY_ID[id].name.replace(/\u00ad/g, '');
+  legendEl.classList.remove('go'); void legendEl.offsetWidth; legendEl.classList.add('go');
+  card.classList.remove('legendflash'); void card.offsetWidth; card.classList.add('legendflash');
+  const el = cellEl(id);
+  confettiAt(el, 40);
+  for (let k = 0; k < 2; k++) setTimeout(() => confetti(300 + Math.random() * 120, 330 + Math.random() * 60, 45, LEGEND_COLORS), 150 + k * 300);
 }
 function celebrate(lineIdxs) {
   const blackout = state.order.every((id) => state.hits[id]);
@@ -141,11 +155,12 @@ const RES = 2;
 cv.width = 720 * RES; cv.height = 800 * RES;
 const parts = [];
 const COLORS = ['#ffd36b', '#ff9f6b', '#9b7bff', '#5ee7ff', '#ff5c78', '#ffffff'];
-function confetti(x, y, n) {
+const LEGEND_COLORS = ['#b48cff', '#ffe08a', '#ffffff', '#9b7bff', '#ffd36b'];
+function confetti(x, y, n, colors = COLORS) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 180 + Math.random() * 520;
     parts.push({ x: x + 60, y: y + 60, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 260, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16,
-      w: 6 + Math.random() * 8, h: 4 + Math.random() * 5, c: COLORS[i % COLORS.length], life: 1.6 + Math.random() * 1.2, age: 0 });
+      w: 6 + Math.random() * 8, h: 4 + Math.random() * 5, c: colors[i % colors.length], life: 1.6 + Math.random() * 1.2, age: 0 });
   }
 }
 function confettiAt(el, n) {

@@ -5,6 +5,12 @@
 // with a tiny pitch variation.
 
 import { renderFx, smoothBuffer, IN_USE, SMOOTHING } from './fx-sounds.js';
+
+// THE ROOOOK voice clip (a recording that isn't ours to publish): the private site only, at 20% with Roomy smoothing,
+// and only when the bingo card allows it (cardOnce).
+// The public build has neither this entry nor the file.
+if (!__PUBLIC__) IN_USE.f3 = { name: 'Never play f3 (voice)', for: 'f2-f3 or f7-f6, when on the bingo card (once per card)', file: '/assets/voice/never-play-f3-1.mp3', level: 0.2 };
+if (!__PUBLIC__) IN_USE.rook = { name: 'THE ROOOOK (voice)', for: 'Rook sac (with THE ROOOOK! banner)', file: '/assets/voice/the-rook.mp3', level: 0.2, smooth: 'roomy' };
 import { SYNTH, renderImpact } from './impact.js';
 
 const KEY = 'chess-sound';
@@ -107,6 +113,21 @@ function playNow(buf, level = 1) {
   src.connect(g).connect(ctx.destination);
   src.start();
 }
+// Card-gated moments: THE ROOOOK clip plays only while the bingo card shows Sacrifice or The rooook, and Never play f3
+// (sound and banner) only while it shows that square; each once per card. The card is the site's bingo card (bingo.js
+// keeps it in localStorage under this key; same site, so readable here). No card: nothing.
+const BINGO_STORE = 'chess-bingo-site-v1';
+function cardOnce(tag, squares) {
+  try {
+    const order = JSON.parse(localStorage.getItem(BINGO_STORE))?.order;
+    if (!Array.isArray(order) || !order.some((id) => squares.includes(id))) return false;
+    const card = order.join(','), key = `chess-once-${tag}`;   // a new card deals a new order
+    if (localStorage.getItem(key) === card) return false;
+    localStorage.setItem(key, card);
+    return true;
+  } catch { return false; }
+}
+
 // Which effect plays which sound.
 // (Also: the shatter on time out, the swish for en passant, Fire roar for a queen sac, the pig grunt for pigs on
 // the 7th, the sword for a check and the trumpets for a promotion (the echo for an underpromotion): see withMoveSounds.)
@@ -119,6 +140,10 @@ export function withMoveSounds(fx) {
   const play = fx.play.bind(fx);
   let pending = null, checkPending = null;
   fx.play = (ev) => {
+    if (ev.type === 'fThree') {   // only with the square on the card, once per card; otherwise no banner either
+      if (!cardOnce('fThree', ['fThree'])) return;
+      if (!__PUBLIC__) playFx('f3');
+    }
     if (FX_SOUND[ev.type]) playFx(FX_SOUND[ev.type]);
     if (ev.type === 'doubledRooks' && ev.line === 'seventh') playFx('pig');
     // Check: the sword, unless the same move is a double check (the laser zaps play instead).
@@ -127,6 +152,7 @@ export function withMoveSounds(fx) {
       checkPending.add(ev.type);
     }
     if (ev.type === 'sacrifice' && ev.piece === 'q') playFx('queenSac');
+    else if (ev.type === 'sacrifice' && (ev.exchange || ev.piece === 'r') && !__PUBLIC__ && cardOnce('rook', ['sacrifice', 'exchangeSac'])) playFx('rook');   // with THE ROOOOK! banner
     if (ev.type === 'promotion') playFx(ev.piece && ev.piece !== 'q' ? 'underpromotion' : 'promotion');
     if (['move', 'capture', 'castle'].includes(ev.type)) {
       if (!pending) {

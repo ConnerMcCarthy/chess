@@ -36,6 +36,7 @@ export const SQUARES = [
   { id: 'discoveredCheck', tier: 'rare', name: 'Dis­covered check', icon: ['wR', 'bK'] },        // 7.2%
   { id: 'removeDefender', tier: 'rare', name: 'Defender removed', icon: '🛡️' },                 // ~7%
   { id: 'bishopFork', tier: 'rare', name: 'Bishop fork', icon: ['wB', 'bN'] },                  // 6.6%
+  { id: 'fThree', tier: 'rare', name: 'Never play f3', icon: ['wP'] },                       // new 2026-12-07: a guess, check the stream's counts
   { id: 'tripleFork', tier: 'rare', name: 'Triple fork', icon: '🔱' },                          // 6.5%
   { id: 'queenTrade', tier: 'rare', name: 'Queen trade', icon: ['wQ', 'bQ'] },                  // 4.6%
   { id: 'enPassant', tier: 'rare', name: 'En passant', icon: ['wP', 'bP'] },                    // 3.4%
@@ -118,6 +119,7 @@ export function squaresFor(events) {
       case 'castleCheck': ids.add('castleCheck'); break;
       case 'counterattack': ids.add('counterattack'); break;
       case 'queenTrade': ids.add('queenTrade'); break;
+      case 'fThree': ids.add('fThree'); break;
       // Not move events: sent when a game ends, or when the engine has judged a position.
       case 'timeout': ids.add('timeout'); break;
       case 'upset': ids.add('upset'); break;

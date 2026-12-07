@@ -17,7 +17,7 @@
 //   dist/bingo/index.html              the sidebar's Tactic Bingo card (embed only)
 //   dist/engine/                       Fairy-Stockfish for the analysis board (copied from hill/engine/, GPL-3.0)
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const PUBLIC = process.env.PUBLIC === '1';
@@ -44,6 +44,12 @@ if (!PUBLIC) {
   mkdirSync('dist/sounds', { recursive: true });
   const soundJs = await build({ entryPoints: ['src/sound-test.js'], bundle: true, format: 'esm', minify: true, write: false, target: 'chrome103', define });
   writeFileSync('dist/sounds/index.html', readFileSync('src/site/sound-test.html', 'utf8').replace('/*BUNDLE*/', () => inline(soundJs.outputFiles[0].text)));   // effect sound test page
+  // Voice clips: private site only and not in git (not ours to publish; the repo is public). Copied when present.
+  if (existsSync('src/assets/voice')) cpSync('src/assets/voice', 'dist/assets/voice', { recursive: true });
+  // Tactic rarity page: static, with the last snapshot of the stream's counts (npm run rarity makes a new one).
+  mkdirSync('dist/rarity', { recursive: true });
+  copyFileSync('src/site/rarity.html', 'dist/rarity/index.html');
+  if (existsSync('server/data/rarity.json')) copyFileSync('server/data/rarity.json', 'dist/rarity/data.json');
 }
 
 // ----- tactic bingo (one file): the OBS overlay on the private site, the sidebar card on both -----

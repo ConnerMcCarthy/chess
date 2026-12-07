@@ -69,6 +69,8 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
   const color = isWhite(mover) ? 'w' : 'b';
   const kind = mover.toLowerCase();
   const events = [{ type: 'move', from, to, color, piece: kind }];
+  // "Never play f3": the f-pawn's one-step push, f2-f3 (or f7-f6 for Black). Type has no digits: tally keys are letters.
+  if (kind === 'p' && from === (color === 'w' ? 'f2' : 'f7') && to === (color === 'w' ? 'f3' : 'f6')) events.push({ type: 'fThree', square: to, color });
 
   // Castling: king moves two files. Lichess sends e1g1 / e1c1 style moves.
   // Lichess may also send king-takes-own-rook (e1h1 / e1a1), which is the only form in Chess960.

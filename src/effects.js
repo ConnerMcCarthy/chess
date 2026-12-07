@@ -1631,6 +1631,11 @@ export class Effects {
         this.banner('DRAW', pale, 3, { sub: '½ – ½' });
         break;
       }
+      case 'fThree':
+        // Never play f3: just the banner, no other effects. (The play site shows it only when the bingo card has the
+        // square, once per card: see withMoveSounds.)
+        this.banner('NEVER PLAY F3', '#ff6b6b', 2.2);
+        break;
       case 'queenTrade': {
         // The queens lock onto each other (and the king is in check): they're coming off.
         const col = '#ff7ad9', q = this.center(ev.queen), m = this.center(ev.square);

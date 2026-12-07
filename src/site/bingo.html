@@ -56,6 +56,28 @@
   @keyframes pop { 0% { transform: scale(1); } 25% { transform: scale(1.18) rotate(-3deg); } 60% { transform: scale(0.97) rotate(1deg); } 100% { transform: scale(1); } }
   .cell.line { animation: linepulse 0.9s ease-in-out 3; }
   @keyframes linepulse { 50% { box-shadow: inset 0 0 0 3px #fff, 0 0 30px rgba(255, 230, 150, 0.95); background: rgba(255, 220, 130, 0.5); } }
+  /* before it's hit: a slight outline for the rarer squares (rare purple, legendary gold); a hit looks as usual */
+  .cell.rare:not(.hit) { box-shadow: inset 0 0 0 2px rgba(155, 123, 255, 0.6); }
+  .cell.legendary:not(.hit) { box-shadow: inset 0 0 0 2px rgba(255, 211, 107, 0.65); }
+  /* the legendary square once it's hit: a purple and gold upgrade, and a LEGENDARY label (static: no idle animation) */
+  .cell.legendary.hit::before { content: "★ LEGENDARY"; position: absolute; top: 5px; left: 0; right: 0; font-size: 10px; font-weight: 900;
+    letter-spacing: 0.14em; color: #fff3c4; }
+  body.big .cell.legendary.hit::before { font-size: 11px; top: 4px; }
+  .cell.legendary.hit { background: radial-gradient(circle at 50% 40%, rgba(255, 225, 140, 0.5), rgba(155, 123, 255, 0.32) 70%);
+    box-shadow: inset 0 0 0 3px #ffe08a, 0 0 26px rgba(190, 150, 255, 0.8), 0 0 50px rgba(255, 211, 107, 0.45); }
+  .cell.legendary.hit .name { color: #fff; }
+  /* the pop-up when the legendary square is hit */
+  #legend { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    pointer-events: none; z-index: 6; opacity: 0; background: radial-gradient(ellipse 62% 30% at 50% 50%, rgba(14, 8, 34, 0.85), rgba(14, 8, 34, 0) 100%); }
+  #legend.go { animation: legend 2.6s cubic-bezier(.2, 1.3, .4, 1) forwards; }
+  #legend .t { font-size: 64px; font-weight: 900; letter-spacing: 0.05em; color: #fff;
+    text-shadow: 0 0 18px #b48cff, 0 0 46px #7a4dff, 0 5px 0 #4b2a9e; }
+  #legend .n { font-size: 34px; font-weight: 900; letter-spacing: 0.04em; color: #ffe08a; text-transform: uppercase;
+    text-shadow: 0 0 14px rgba(255, 190, 80, 0.9), 0 3px 0 #7a4a10; max-width: 560px; text-align: center; line-height: 1.05; }
+  @keyframes legend { 0% { opacity: 0; transform: scale(0.4); } 12% { opacity: 1; transform: scale(1.1); } 20% { transform: scale(1); }
+    82% { opacity: 1; transform: scale(1.03); } 100% { opacity: 0; transform: scale(1.2); } }
+  #card.legendflash { animation: legendflash 1.4s ease-out; }
+  @keyframes legendflash { 0% { box-shadow: 0 0 0 0 rgba(180, 140, 255, 0.95), 0 0 70px rgba(180, 140, 255, 0.85); } 100% { box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), inset 0 0 0 1.5px rgba(255, 255, 255, 0.07); } }
   /* dealing a new card after a BINGO */
   #grid.out .cell { animation: flipout 0.5s ease-in forwards; }
   #grid.out .cell:nth-child(odd) { animation-delay: 0.05s; }
@@ -92,6 +114,7 @@
     <footer><span id="progress"></span><span id="bingos"></span></footer>
   </div>
   <div id="big"><span>BINGO!</span></div>
+  <div id="legend"><div class="t">LEGENDARY!</div><div class="n"></div></div>
   <canvas id="fx"></canvas>
 </div>
 <div id="msg" hidden></div>

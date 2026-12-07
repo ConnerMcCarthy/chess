@@ -55,7 +55,7 @@ test('bingo: every square has a tier, and something marks it', () => {
   // Each square id comes out of squaresFor for some event.
   const events = ['fork', 'octopus', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'trapped', 'pinAttack', 'uncastled', 'stalemate',
     'promotion', 'checkmate', 'sacrifice', 'doubledRooks', 'frozen', 'tripled', 'removeDefender', 'castleCheck', 'counterattack', 'queenTrade',
-    'timeout', 'upset', 'zugzwang', 'resign', 'draw', 'scramble'].map((type) => ({ type }));
+    'timeout', 'upset', 'zugzwang', 'resign', 'draw', 'scramble', 'fThree'].map((type) => ({ type }));
   const variants = [
     ...['q', 'n', 'r', 'p', 'b', 'k'].map((piece) => ({ type: 'fork', piece, royal: true, targets: [1, 2, 3] })),
     ...['n', 'b', 'r', 'q'].map((piece) => ({ type: 'sacrifice', piece })), { type: 'sacrifice', piece: 'r', exchange: true },

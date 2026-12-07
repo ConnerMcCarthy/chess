@@ -88,3 +88,12 @@ test('removing the defender: Nxf7 takes the pawn guarding the g6 knight; the kin
   const rd = find(play('r1bq1rk1/pp3pp1/2n1p1np/6NQ/3P4/P1PB4/5PPP/R1B2RK1 w - - 0 14', 'g5f7'), 'removeDefender');
   assert.ok(rd); assert.equal(rd.target, 'g6');
 });
+
+test('never play f3: the f-pawn one-step push, either colour, nothing else', () => {
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  assert.ok(play(start, 'f2f3').some((e) => e.type === 'fThree'));
+  assert.ok(!play(start, 'f2f4').some((e) => e.type === 'fThree'));
+  const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  assert.ok(play(afterE4, 'f7f6').some((e) => e.type === 'fThree' && e.color === 'b'));
+  assert.ok(tacticKeys(play(start, 'f2f3')).includes('fThree'));   // counted (letters only, as the tally needs)
+});
