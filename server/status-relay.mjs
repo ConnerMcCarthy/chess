@@ -99,15 +99,21 @@ function publish(c, status) {
 
 // ---------- rare moments: games where rare and legendary tactics happened, for the replay page ----------
 //   POST /status/api/<stream tally key>/moment  { gameId, speed, fen, where, ids: [square ids], white, black }
-//   GET  /status/api/moments[?all=1]             the games that make the replay list (all=1: every recorded game), newest
+//   GET  /status/api/moments[?all=1|?tactic=id]  the games that make the replay list (all=1: every recorded game;
+//                                                tactic: every game with that square), newest
 //                                                first, and the total recorded (public: Lichess games are public)
 // Only the stream's own key may write (server/data/stream-control.json), so nobody else can add games to the list.
 const MOMENTS_FILE = join(TALLY_DIR, 'moments.json');
 const MAX_GAMES = 5000, MAX_PER_GAME = 40;   // about 450 bytes a game: 5,000 is about 2.5 MB, several days of streaming
 const RARE = new Map(SQUARES.filter((s) => s.tier === 'rare' || s.tier === 'legendary').map((s) => [s.id, s.tier]));
 let moments = null, momentsDirty = false;
+const TIER = Object.fromEntries(SQUARES.map((s) => [s.id, s.tier]));
 function loadMoments() {
-  if (!moments) { try { moments = JSON.parse(readFileSync(MOMENTS_FILE, 'utf8')); } catch { moments = { games: [] }; } }
+  if (!moments) {
+    try { moments = JSON.parse(readFileSync(MOMENTS_FILE, 'utf8')); } catch { moments = { games: [] }; }
+    // Squares get retiered: label every recorded moment with its tier now, so the list and its odds use today's tiers.
+    for (const g of moments.games) for (const m of g.moments) if (TIER[m.id] && m.tier !== TIER[m.id]) { m.tier = TIER[m.id]; momentsDirty = true; }
+  }
   return moments;
 }
 function streamKey() {
@@ -195,10 +201,12 @@ http.createServer((req, res) => {
   }
   if ((req.url || '').split('?')[0] === '/status/api/moments') {
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
-    const all = new URLSearchParams((req.url || '').split('?')[1] || '').get('all') === '1';
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const tactic = /^[a-zA-Z]{1,30}$/.test(q.get('tactic') || '') ? q.get('tactic') : null;
     const games = loadMoments().games, r = currentRates();
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-      .end(JSON.stringify({ total: games.length, games: all ? games : games.filter((g) => worthReplay(g, r)) }));
+    // tactic=<square id>: every recorded game with that tactic. all=1: every recorded game. Neither: the listed ones.
+    const shown = tactic ? games.filter((g) => g.moments.some((m) => m.id === tactic)) : q.get('all') === '1' ? games : games.filter((g) => worthReplay(g, r));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ total: games.length, games: shown }));
     return;
   }
   const m = (req.url || '').split('?')[0].match(/^\/status\/api\/([^/]+)(\/events|\/tally|\/moment)?$/);

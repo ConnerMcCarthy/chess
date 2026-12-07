@@ -10,7 +10,7 @@ import { renderFx, smoothBuffer, IN_USE, SMOOTHING } from './fx-sounds.js';
 // and only when the bingo card allows it (cardOnce).
 // The public build has neither this entry nor the file.
 if (!__PUBLIC__) IN_USE.f3 = { name: 'Never play f3 (voice)', for: 'f2-f3 or f7-f6, when on the bingo card (once per card)', file: '/assets/voice/never-play-f3-1.mp3', level: 0.2 };
-if (!__PUBLIC__) IN_USE.rook = { name: 'THE ROOOOK (voice)', for: 'Rook sac (with THE ROOOOK! banner)', file: '/assets/voice/the-rook.mp3', level: 0.2, smooth: 'roomy' };
+if (!__PUBLIC__) IN_USE.rook = { name: 'THE ROOOOK (voice)', for: 'Rook sac (with THE ROOOOK! banner)', file: '/assets/voice/the-rook.mp3', level: 0.1, smooth: 'roomy' };
 import { SYNTH, renderImpact } from './impact.js';
 
 const KEY = 'chess-sound';
@@ -152,7 +152,7 @@ export function withMoveSounds(fx) {
       checkPending.add(ev.type);
     }
     if (ev.type === 'sacrifice' && ev.piece === 'q') playFx('queenSac');
-    else if (ev.type === 'sacrifice' && (ev.exchange || ev.piece === 'r') && !__PUBLIC__ && cardOnce('rook', ['sacrifice', 'exchangeSac'])) playFx('rook');   // with THE ROOOOK! banner
+    else if (ev.type === 'sacrifice' && (ev.exchange || ev.piece === 'r') && !__PUBLIC__ && cardOnce('rook', ['exchangeSac'])) playFx('rook');   // with THE ROOOOK! banner
     if (ev.type === 'promotion') playFx(ev.piece && ev.piece !== 'q' ? 'underpromotion' : 'promotion');
     if (['move', 'capture', 'castle'].includes(ev.type)) {
       if (!pending) {

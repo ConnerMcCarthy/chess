@@ -450,7 +450,7 @@ export class WatchView {
       const flagged = (this.clockMs(this.turn()) ?? 1) <= 0;
       const live = this.status === 'started' && !!this.lastMove && !this.over && !this.hillShown && !flagged;
       this.fx.lowTime = live ? watchLowLevel(this.clockMs('white'), this.clockMs('black'), this.turn(), speed, this.tc?.increment ?? (this.incSeen ? 1 : 0)) : 0;
-      // Time scramble: both clocks under the low-clock line (5s in bullet), once a game. A game that starts with
+      // Time scramble: both clocks under the low-clock line (5s in bullet, 3s in UltraBullet), once a game. A game that starts with
       // almost no time (3+1) gets it right away, on purpose.
       const wMs = this.clockMs('white'), bMs = this.clockMs('black');
       if (live && !this.seen.scramble && wMs != null && bMs != null && wMs > 0 && bMs > 0 && Math.max(wMs, bMs) <= low) {

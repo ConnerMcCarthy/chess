@@ -60,11 +60,11 @@ function renderFooter() {
 const cellEl = (id) => grid.querySelector(`.cell[data-id="${id}"]`);
 
 // ---------- marking ----------
-// While a BINGO! plays, the next card isn't dealt yet: marks wait and land on the new card.
+// While a BINGO! plays, the next card isn't dealt yet: moves in that time don't count, so the fresh card starts
+// clean (only moves after it appears mark it).
 let dealing = false;
-const held = [];
 function mark(ids, where) {
-  if (dealing) { if (ids.length) held.push([ids, where]); return; }
+  if (dealing) return;
   ids = ids.filter((id) => state.order.includes(id));   // squares not on this card don't count
   const fresh = [];
   for (const id of ids) {
@@ -137,7 +137,6 @@ function dealNewCard(newDay = false) {
     setTimeout(() => {
       grid.classList.remove('in');
       dealing = false;
-      for (const [ids, where] of held.splice(0)) mark(ids, where);
     }, 900);
   }, 550);
 }

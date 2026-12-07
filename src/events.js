@@ -252,7 +252,7 @@ export function speedOf(initial, increment = 0) {
 }
 
 // When your clock counts as low (ms): the clock turns red and the board's edge pulses.
-const LOW_CLOCK = { ultraBullet: 5000, bullet: 5000, blitz: 10000, rapid: 30000, classical: 60000, correspondence: 0 };
+const LOW_CLOCK = { ultraBullet: 3000, bullet: 5000, blitz: 10000, rapid: 30000, classical: 60000, correspondence: 0 };
 export function lowClockMs(speed) { return LOW_CLOCK[speed] ?? 10000; }
 
 // Heartbeat strength (0..1) for `ms` left with a low-clock threshold of `low` ms: starts softly, full near zero.

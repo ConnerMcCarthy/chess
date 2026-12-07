@@ -71,7 +71,7 @@ test('low clock thresholds by speed', async () => {
   assert.equal(speedOf(180, 2), 'blitz');
   assert.equal(speedOf(600, 5), 'rapid');
   assert.equal(speedOf(1800, 20), 'classical');
-  assert.deepEqual(['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'].map(lowClockMs), [5000, 5000, 10000, 30000, 60000]);
+  assert.deepEqual(['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'].map(lowClockMs), [3000, 5000, 10000, 30000, 60000]);
   assert.equal(lowClockMs('correspondence'), 0);
   assert.equal(lowTimeLevel(31000, 30000), 0);        // rapid, 31s: not yet
   assert.ok(lowTimeLevel(29000, 30000) > 0);          // rapid, 29s: pulsing

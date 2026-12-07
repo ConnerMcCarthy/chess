@@ -3,7 +3,7 @@
 // squares in it would turn up in fewer than 1 in ONE_IN games. Opening one loads the whole game from Lichess into the
 // analysis board and plays up to the moment with its effects.
 import { Chess } from 'chess.js';
-import { SQUARE_BY_ID } from '../bingo-core.js';
+import { SQUARES, SQUARE_BY_ID } from '../bingo-core.js';
 
 export const ONE_IN = 5000;   // listed when its squares together turn up in fewer than 1 in this many games
 const TIER_RATE = { legendary: 0.01, rare: 0.05 };   // share of games, for squares with too few sightings to go by
@@ -13,6 +13,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
 const name = (id) => (SQUARE_BY_ID[id]?.name || id).replace(/­/g, '');
 const board = (fen) => (fen || '').split(' ')[0];
+const tierOf = (m) => SQUARE_BY_ID[m.id]?.tier || m.tier;   // today's tier (squares get retiered)
+const CHIP = { legendary: 'background:#4a3214;color:#ffc46b', rare: 'background:#2b3a5c;color:#c9b6ff', medium: 'background:#3a3a22;color:#e6d98a' };
+// The tactics the stream records (rare and legendary squares), legendary first, for the search menu.
+const TACTICS = SQUARES.filter((q) => q.tier === 'legendary' || q.tier === 'rare')
+  .sort((a, b) => (a.tier === b.tier ? name(a.id).localeCompare(name(b.id)) : a.tier === 'legendary' ? -1 : 1));
 
 // Share of games with each square, from the rarity snapshot (/rarity/data.json). Squares seen under MIN_SEEN times
 // are left out, so they use their tier's rate.
@@ -42,25 +47,33 @@ export async function renderReplays(root, { onOpen }) {
       (from the <a href="/rarity/" style="color:inherit">rarity counts</a>). Open one to play it back on the analysis board with
       its effects (use ← → to step).</p>
     <div class="fine" style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:8px 0 14px">
+      <label>Tactic <select class="tactic"><option value="">Any (listed games)</option>${TACTICS.map((q) => `<option value="${q.id}">${q.tier === 'legendary' ? '★ ' : ''}${esc(name(q.id))}</option>`).join('')}</select></label>
       <label>Sort <select class="sort"><option value="new">Newest first</option><option value="rare">Rarest first</option></select></label>
       <label><input type="checkbox" class="all"> Show every recorded game <span class="count"></span></label></div>
     <div class="list fine">Loading…</div></section>`;
   // The relay sends only the listed games; every recorded game (up to 5,000) only once the box is ticked.
   let rates = {}, listed = [], every = null, total = 0;
+  const found = new Map();   // tactic id -> every recorded game with it
   const get = async (q = '') => { const d = await (await fetch(`/status/api/moments${q}`, { cache: 'no-store' })).json(); total = d.total ?? d.games.length; return d.games || []; };
   try { rates = ratesFrom(await (await fetch('/rarity/data.json', { cache: 'no-store' })).json()); } catch { /* tier rates */ }
   try { listed = await get(); } catch { /* none */ }
   const list = root.querySelector('.list');
   const draw = async () => {
-    const all = root.querySelector('.all').checked;
+    const tactic = root.querySelector('.tactic').value;
+    const allBox = root.querySelector('.all');
+    allBox.disabled = !!tactic;   // a tactic search always looks through every recorded game
+    const all = allBox.checked && !tactic;
+    if (tactic && !found.has(tactic)) { list.innerHTML = 'Searching…'; try { found.set(tactic, await get(`?tactic=${tactic}`)); } catch { return void (list.innerHTML = 'Couldn’t search. Try again.'); } }
     if (all && !every) { list.innerHTML = 'Loading…'; try { every = await get('?all=1'); } catch { every = listed; } }
-    const sort = root.querySelector('.sort').value;
-    const shown = sort === 'rare' ? [...(all ? every : listed)].sort((a, b) => oneIn(b, rates) - oneIn(a, rates)) : all ? every : listed;
-    if (!shown.length) { list.innerHTML = total ? `No game has made the list yet. Tick “Show every recorded game” to see all ${total}.` : 'Nothing recorded yet: games are saved while the stream is live.'; return; }
-    list.innerHTML = shown.map((g, gi) => {
+    const base = tactic ? found.get(tactic) : all ? every : listed;
+    const shown = root.querySelector('.sort').value === 'rare' ? [...base].sort((a, b) => oneIn(b, rates) - oneIn(a, rates)) : base;
+    if (!shown.length) {
+      list.innerHTML = tactic ? `No recorded game has ${esc(name(tactic))} yet.` : total ? `No game has made the list yet. Tick “Show every recorded game” to see all ${total}.` : 'Nothing recorded yet: games are saved while the stream is live.';
+      return;
+    }
+    list.innerHTML = (tactic ? `<p style="margin:0 0 10px">${shown.length} game${shown.length > 1 ? 's' : ''} with ${esc(name(tactic))}, out of ${total} recorded.</p>` : '') + shown.map((g, gi) => {
       const chips = g.moments.map((m, mi) => `<button class="chip" data-g="${gi}" data-m="${mi}" title="${esc(m.where)}"
-        style="font:700 12px system-ui;border:0;border-radius:8px;padding:3px 8px;margin:2px;cursor:pointer;${m.tier === 'legendary'
-          ? 'background:#4a3214;color:#ffc46b' : 'background:#2b3a5c;color:#c9b6ff'}">${m.tier === 'legendary' ? '★ ' : ''}${esc(name(m.id))}</button>`).join('');
+        style="font:700 12px system-ui;border:0;border-radius:8px;padding:3px 8px;margin:2px;cursor:pointer;${CHIP[tierOf(m)] || CHIP.rare}${m.id === tactic ? ';outline:2px solid #fff' : ''}">${tierOf(m) === 'legendary' ? '★ ' : ''}${esc(name(m.id))}</button>`).join('');
       return `<div class="row" style="display:block;background:#141b27;border-radius:12px;padding:12px 14px;margin-bottom:10px">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <b style="flex:1;min-width:200px;color:#fff">${esc(g.white || 'White')} vs ${esc(g.black || 'Black')}</b>
@@ -69,7 +82,8 @@ export async function renderReplays(root, { onOpen }) {
           <a class="button ghost" href="${LICHESS}/${esc(g.gameId)}" target="_blank" rel="noopener">Lichess</a>
         </div><div style="margin-top:8px">${chips}</div></div>`;
     }).join('');
-    list.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => open(shown[+b.dataset.g], b.dataset.m == null ? 0 : +b.dataset.m, b)));
+    const first = (g) => Math.max(0, g.moments.findIndex((m) => m.id === tactic));   // Watch: from the searched tactic
+    list.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => { const g = shown[+b.dataset.g]; open(g, b.dataset.m == null ? first(g) : +b.dataset.m, b); }));
   };
   const open = async (g, mi, btn) => {
     const old = btn.textContent; btn.textContent = 'Loading…'; btn.disabled = true;
@@ -88,6 +102,7 @@ export async function renderReplays(root, { onOpen }) {
   sortBox.value = localStorage.getItem('chess-replays-sort') === 'rare' ? 'rare' : 'new';
   sortBox.addEventListener('change', () => { localStorage.setItem('chess-replays-sort', sortBox.value); draw(); });
   root.querySelector('.all').addEventListener('change', draw);
+  root.querySelector('.tactic').addEventListener('change', draw);
   draw();
 }
 

@@ -220,7 +220,7 @@ export const IN_USE = {
   // Many times a game, so short and quieter than the rare ones (level 0.45).
   check: { name: 'Sword', for: 'Check (not with double check, which has its own)', smooth: 'roomy', dur: 0.9, level: 0.45, fn: sword(0.55) },
   // A recording (a file, not synthesized): “Pig grunt” by erdie, CC BY 3.0, Wikimedia Commons. Played at level 0.55.
-  pig: { name: 'Pig grunt', for: 'Pigs on the 7th', smooth: 'velvet', file: '/assets/sounds/pig-grunt.mp3', level: 0.55, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
+  pig: { name: 'Pig grunt', for: 'Pigs on the 7th', smooth: 'velvet', file: '/assets/sounds/pig-grunt.mp3', level: 0.41, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
 
 // Promotion: a trumpet fanfare, "do do do dooo". Notes as [frequency Hz, start s, length s].

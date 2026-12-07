@@ -127,7 +127,7 @@ export function detectSacrifice(earlier, prevFen, fen, lm) {
 
 // Queen sacrifice: the opponent just took our queen (lm), which had moved there on the move before giving check
 // (on purpose, not a stray queen), and not with their own queen. It went for at least 3 points less than it's worth,
-// counting anything that can be taken back for free. A queen trade isn't one.
+// counting anything that can be taken back for free. A queen trade isn't one, nor one that leaves too little to mate.
 export function detectQueenSac(earlier, prevFen, fen, lm) {
   if (!earlier?.length) return null;
   const before = boardFromFen(prevFen), after = boardFromFen(fen);
@@ -147,6 +147,7 @@ export function detectQueenSac(earlier, prevFen, fen, lm) {
   const back = attackersOf(after, to, S).length > 0 && attackersOf(after, to, O).length === 0;
   const net = gained - VALUE.q + (back ? VALUE[taker.toLowerCase()] : 0);
   if (net > -3) return null;
+  if (endgameKind(after)?.kind === 'insufficient') return null;   // giving her up just ends the game in a draw
   return { type: 'sacrifice', color: S, piece: 'q', square: to, took, gained, exchange: false, check: !!check };
 }
 

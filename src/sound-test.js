@@ -41,7 +41,7 @@ list(document.getElementById('underpromotion'), UNDERPROMOTION);
 // ---------- THE ROOOOK: the voice clip at different levels ----------
 // level: loudness (1 = the clip at full scale, peak about -2 dB). For comparison, the pig grunt plays at 0.55.
 const ROOK = '/assets/voice/the-rook.mp3';
-list(document.getElementById('rook'), [{ name: 'THE ROOOOK at 20%, Roomy (in use)', file: ROOK, level: 0.2, smooth: 'roomy', note: 'On the site and stream: a rook sac, while the bingo card has Sacrifice or The rooook, once per card.' }]);
+list(document.getElementById('rook'), [{ name: 'THE ROOOOK at 10%, Roomy (in use)', file: ROOK, level: 0.1, smooth: 'roomy', note: 'On the site and stream: a rook sac, while the bingo card has The rooook, once per card.' }]);
 list(document.getElementById('rook'), [0.25, 0.4, 0.55, 0.7, 0.85, 1].map((level) => ({
   name: `THE ROOOOK at ${Math.round(level * 100)}%`, file: ROOK, level,
   note: level === 0.55 ? 'As loud as the pig grunt on the site.' : level === 1 ? 'Full volume.' : `Level ${level}.`,
@@ -53,7 +53,7 @@ const f3El = document.getElementById('f3');
 [['Take 1', 1], ['Take 2', 2], ['Take 3', 3]].forEach(([name, n]) => {
   const row = document.createElement('div'); row.className = 'row';
   row.style.flexWrap = 'wrap';   // five buttons: wrap on a phone
-  row.innerHTML = '<div class="txt" style="min-width:220px"><b></b><small>Pick a level: 20% is as loud as THE ROOOOK on the site, 50% about the pig grunt.</small></div>';
+  row.innerHTML = '<div class="txt" style="min-width:220px"><b></b><small>Pick a level: 20% is as loud as the f3 clip on the site, 10% as THE ROOOOK, about 40% the pig grunt.</small></div>';
   row.querySelector('b').textContent = `Never play f3: ${name}`;
   for (const level of F3_LEVELS) {
     const b = document.createElement('button'); b.className = level === 1 ? '' : 'alt'; b.textContent = `${Math.round(level * 100)}%`;

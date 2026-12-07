@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { analyzeMove, boardFromFen } from '../src/events.js';
-import { endgameKind, limitPerGame } from '../src/moments.js';
+import { endgameKind, limitPerGame, detectQueenSac } from '../src/moments.js';
 import { tacticKeys } from '../src/bingo-core.js';
 
 const play = (before, uci, earlier) => {
@@ -58,7 +58,7 @@ test('counterattack: a pawn push hits a piece while our attacked piece is left h
 });
 
 test('queen sacrifice: Qxf7+ Kxf7', () => {
-  const sac = find(play('4k3/5Q2/8/8/8/8/8/4K3 b - - 0 1', 'e8f7', ['4k3/5p2/8/7Q/8/8/8/4K3 w - - 0 1']), 'sacrifice');
+  const sac = find(play('4k3/5Q2/8/8/8/8/8/R3K3 b - - 0 1', 'e8f7', ['4k3/5p2/8/7Q/8/8/8/R3K3 w - - 0 1']), 'sacrifice');
   assert.equal(sac.piece, 'q');
   assert.equal(sac.check, true);
   assert.ok(tacticKeys([sac]).includes('sacQueen'));
@@ -99,4 +99,15 @@ test('never play f3: the f-pawn one-step push, either colour, nothing else', () 
   const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
   assert.ok(play(afterE4, 'f7f6').some((e) => e.type === 'fThree' && e.color === 'b'));
   assert.ok(tacticKeys(play(start, 'f2f3')).includes('fThree'));   // counted (letters only, as the tally needs)
+});
+
+test('queen sac: not when taking her leaves insufficient material', () => {
+  const sac = (start, mv1, mv2) => {
+    const c = new Chess(start); c.move(mv1); const prev = c.fen(); const m = c.move(mv2);
+    return detectQueenSac([start], prev, c.fen(), m.from + m.to);
+  };
+  // Qd5+ Kxd5: only the kings are left, a draw.
+  assert.equal(sac('8/8/8/4k3/8/8/8/3QK3 w - - 0 1', 'Qd5+', 'Kxd5'), null);
+  // The same with a rook still on the board: a real queen sac.
+  assert.equal(sac('8/8/8/4k3/8/8/8/R2QK3 w - - 0 1', 'Qd5+', 'Kxd5')?.piece, 'q');
 });
