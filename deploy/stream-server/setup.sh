@@ -21,10 +21,11 @@ install -d -m 750 -o root -g streamer /etc/chess-stream
 [ -f /etc/chess-stream/env ] || install -m 640 -o root -g streamer env.example /etc/chess-stream/env
 install -D -m 755 stream.sh /opt/chess-stream/stream.sh
 install -m 755 mem-sample.sh /opt/chess-stream/mem-sample.sh
-install -m 644 chess-stream.service chess-stream-autostop.service chess-stream-mem.service chess-stream-mem.timer /etc/systemd/system/
+install -m 644 chess-stream.service chess-stream-autostop.service chess-stream-mem.service chess-stream-mem.timer chess-stream-restart.service chess-stream-restart.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable chess-stream-autostop.service
 systemctl enable chess-stream.service
 systemctl enable --now chess-stream-mem.timer
+systemctl enable --now chess-stream-restart.timer
 [ -e /etc/chess-stream/key ] || install -m 600 -o streamer -g streamer /dev/null /etc/chess-stream/key
 echo "Done. Add the key to /etc/chess-stream/key, then: sudo systemctl start chess-stream (no key = test recording)."

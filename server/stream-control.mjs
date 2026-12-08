@@ -13,6 +13,8 @@
 //   GET  /stream/api/tally-key  the stream page's tactic-count key (tallyKey in the settings), only to the stream server
 //   POST /stream/api/bingo-new  body { id }: New card on the owner's Stream setup page, for the stream server's card
 //   GET  /stream/api/bingo      { id }: the latest New card id (no login: the stream page asks every 20 seconds)
+//   GET  /stream/api/requests   { engineUntil, channel, channelUntil }: viewer requests from the chat bot (engine bar,
+//                               TV channel for 5 minutes), from server/data/stream-requests.json (no login: nothing secret)
 //
 // The key goes to the stream server on SSH's stdin, never on a command line, and is never logged or sent back.
 //
@@ -79,6 +81,7 @@ function start() {
   const LICHESS = process.env.LICHESS_HOST || 'https://lichess.org';   // tests only: a mock Lichess
   // The latest New card id (kept across restarts, so a restart doesn't look like a new card).
   const bingoFile = join(dirname(process.env.STREAM_CONTROL_FILE || join(here, 'data', 'stream-control.json')), 'stream-bingo.json');
+  const requestsFile = join(dirname(bingoFile), 'stream-requests.json');
   let bingoCard = null;
   try { bingoCard = JSON.parse(readFileSync(bingoFile, 'utf8')).id || null; } catch {}
 
@@ -164,6 +167,12 @@ function start() {
     }
     // The latest New card id for the stream page (just a random id: nothing secret).
     if (req.method === 'GET' && path === '/stream/api/bingo') return send(res, 200, { id: bingoCard });
+    if (req.method === 'GET' && path === '/stream/api/requests') {
+      let r = {};
+      try { r = JSON.parse(readFileSync(requestsFile, 'utf8')); } catch {}
+      const n = (v) => (Number.isFinite(v) ? v : 0);
+      return send(res, 200, { engineUntil: n(r.engineUntil), channel: typeof r.channel === 'string' ? r.channel : null, channelUntil: n(r.channelUntil) });
+    }
     if (limiter.locked(ip)) return send(res, 429, { error: 'Too many tries. Try again in 15 minutes.' });
     const owner = await ownerLogin((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     if (owner === null) return send(res, 503, { error: "Couldn't check your Lichess login. Try again in a minute." });

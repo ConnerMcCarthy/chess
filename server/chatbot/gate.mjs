@@ -1,8 +1,10 @@
 // Pure helpers for the chat bot: which messages are worth sending to Claude, rate limits, and cleaning a
 // reply before it goes into a chat. No network here, so it can be unit tested.
 
-const QUESTION_START = /^(what|whats|what's|wat|how|who|whos|who's|which|where|why|when|is|are|can|could|does|do|did|will|anyone|any1|link|site|website|name)\b/i;
-const TOPIC = /\b(site|website|web site|link|url|app|overlay|effects?|extension|plugin|bingo|lichess|what is this|whats this|what's this|how does this work)\b/i;
+const QUESTION_START = /^(what|whats|what's|wat|how|who|whos|who's|which|where|wheres|where's|why|when|is|are|can|could|does|do|did|will|anyone|any1|link|site|website|name|r u|u a|ur|wdym|wym)\b/i;
+const TOPIC = /\b(site|website|web site|link|url|app|overlay|effects?|extension|plugin|bingo|lichess|what is this|whats this|what's this|how does this work|bot|robot|ai|human|real person|colou?rs?|purple|gold|squares?|rarity|rare|legendary|hours?|hrs?|uptime|24\/?7|how long|ever end|ever stop|engine|eval|evals|evaluation|stockfish|bullet|blitz|hyper ?bullet|ultra ?bullet|rapid|classical)\b/i;
+const AT_BOT = /\b(bot|robot|ai|clanker)\b/i;
+const RUDE = /\b(dumb|stupid|sucks?|trash|garbage|useless|shut ?up|annoying|worst|idiot|lame|cringe|bad|hate|ugly|clanker|ratio|L)\b/i;
 const COMMANDS = /^!(ask|site|link|info|bot)\b/i;
 
 // True when a chat line looks like something the bot might answer: it names the bot, uses a !command,
@@ -16,6 +18,7 @@ export function shouldConsider(text, botNames = []) {
   if (t.startsWith('!')) return false;                    // other bots' commands
   if (/\?/.test(t) && /[a-z]{2,}/i.test(t)) return true;  // "?" alone or "??" is not a question
   if (QUESTION_START.test(t) && TOPIC.test(t)) return true;
+  if (AT_BOT.test(t) && RUDE.test(t)) return true;         // "this bot is trash": gets a playful comeback
   return false;
 }
 
@@ -64,4 +67,25 @@ export function cleanReply(text, { maxLen = 200, allowedHosts = [] } = {}) {
     s = `${(space > maxLen * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:-]+$/, '')}…`;
   }
   return s;
+}
+
+// One shared gap for the bot's automatic posts: allow() says yes at most once per gapMs; big moments always pass.
+// last and onAllow let the caller carry the time of the last post across restarts.
+export function autoLimiter(gapMs, now = () => Date.now(), { last = -Infinity, onAllow } = {}) {
+  return {
+    allow({ big = false } = {}) {
+      const t = now();
+      if (!big && t - last < gapMs) return false;
+      last = t;
+      onAllow?.(t);
+      return true;
+    },
+  };
+}
+
+// A chat line that is only a greeting ("yo", "hi chat", "hello!", "yo @bot"): the bot mirrors it back.
+const GREETING = /^(yo+|hi+|hello+|hey+|heya|hiya|ello|oi|sup|wassup|whats ?up|what's ?up|wsg|howdy|hola|gm|good (morning|afternoon|evening))( (chat|all|everyone|guys|yall|y'all|bot|people|there))?[!.~ ]*$/i;
+export function greeting(text) {
+  const t = String(text || '').replace(/@\w+/g, '').replace(/\s+/g, ' ').trim();
+  return t.length <= 30 && GREETING.test(t) ? t : null;
 }

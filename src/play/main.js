@@ -11,6 +11,7 @@ import { statusKey, enableStatus, disableStatus, overlayUrl, reportStatus, tcTex
 import { SQUARES, NOT_MOVES, squaresFor, tacticKeys } from '../bingo-core.js';
 import { makeRecorder } from '../tally.js';
 import { renderReplays } from './replays.js';
+import { EvalBar } from './evalbar.js';
 import { PIECE_SETS, BOARDS, pieceSet, boardTheme, pieceUrl, setLook, applyLook } from './look.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -371,6 +372,8 @@ function showStage(channel, layout) {
     streamTimer = setInterval(() => {
       renderStreamPill();
       if (!__PUBLIC__ && ++bingoCheck % 20 === 1) checkStreamBingo();
+      if (!__PUBLIC__ && bingoCheck % 5 === 1) checkViewerRequests();
+      applyViewerRequests();
       // Last resort for a stream left running for hours: if the TV feed has sent nothing for 5 minutes even though
       // WatchView keeps reconnecting, reload the whole page (the bingo card is kept in localStorage).
       if (watch?.lastMsg && Date.now() - watch.lastMsg > 5 * 60 * 1000) { console.warn('TV silent for 5 minutes: reloading'); location.reload(); }
@@ -382,11 +385,51 @@ function showStage(channel, layout) {
   fx.maxFps = 30;   // ffmpeg captures 30 frames a second: drawing more is wasted work on the stream server
   app.querySelector('.stream-controls .fine').textContent = `${vertical ? '1080 × 1920' : '1920 × 1080'} · the controls hide when the mouse is still`;
   fitStream();
-  if (watch?.source?.tv !== tv) {
+  stageTv = tv;
+  const want = viewerTv() || tv;
+  if (watch?.source?.tv !== want) {
     if (!watch) watch = new WatchView(stage.querySelector('.stream-board'), { onExit: goHome });
-    watch.open({ tv }, fx);
+    watch.open({ tv: want }, fx);
   }
   renderStreamPill();
+}
+// Viewer requests from the chat bot (server/chatbot), through the stream control service (/stream/api/requests):
+// { engineUntil, channel, channelUntil }, times in ms. "Can we see the engine?" shows the engine bar for 5 minutes;
+// "can we watch blitz?" switches the TV channel (and so the pill) for 5 minutes, then back to the page's own.
+let stageTv = null, requests = {};
+const evalBar = new EvalBar();
+const VIEWER_CHANNELS = ['ultraBullet', 'bullet', 'blitz'];
+function viewerTv() {
+  return VIEWER_CHANNELS.includes(requests.channel) && Date.now() < (requests.channelUntil || 0) ? requests.channel : null;
+}
+let requestsSeen = null;
+function checkViewerRequests() {
+  fetch('/stream/api/requests', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!j || typeof j !== 'object') return;
+    const seen = JSON.stringify(j);
+    if (requestsSeen !== null && seen !== requestsSeen) reloadIfStale();
+    requestsSeen = seen;
+    requests = j;
+    applyViewerRequests();
+  }).catch(() => {});
+}
+// A new viewer request is a good moment to pick up a newer build of the site: if index.html now loads a different
+// bundle than this page did, reload (the request is read again on load, so it still shows).
+function reloadIfStale() {
+  const mine = document.querySelector('script[src*="/assets/play-"]')?.getAttribute('src');
+  if (!mine) return;
+  fetch('/', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((html) => {
+    const live = html.match(/src="(\/assets\/play-[^"]+\.js)"/)?.[1];
+    if (live && live !== mine) { console.warn(`New site build (${live}): reloading`); location.reload(); }
+  }).catch(() => {});
+}
+function applyViewerRequests() {
+  if (!watch || !stageTv) return;
+  const want = viewerTv() || stageTv;
+  if (watch.source?.tv !== want) { watch.open({ tv: want }, fx); renderStreamPill(); }
+  evalBar.attach(app.querySelector('.stream-board .board-wrap'));
+  evalBar.show(Date.now() < (requests.engineUntil || 0));
+  evalBar.update(watch);
 }
 // New card on the Stream setup page, for the stream server's own browser: the owner's click is stored by the
 // stream control service (/stream/api/bingo); every 20 seconds the stage asks for it, and a new one swaps the card.
@@ -406,6 +449,7 @@ function hideStage() {
   removeEventListener('resize', fitStream);
   removeEventListener('mousemove', wakeStreamControls);
   watch?.close(); watch = null;
+  evalBar.show(false); evalBar.el.remove(); stageTv = null;
   bingoFrame = null;
   app.innerHTML = '';
 }
@@ -578,13 +622,40 @@ addEventListener('chess-feed-reconnect', (e) => {
   recorder.record(e.detail?.speed, { all: ['feedReconnect', `feed${r[0].toUpperCase()}${r.slice(1)}`] });
 });
 let countedGame = null;
+let lastLiveSpeed = 'unknown';
+// BINGO!, BINGO ×2+, BLACKOUT! and "one square to go" from the bingo card, counted with the tactics so the chat
+// bot (server/chatbot) can comment on them. Keys are letters only, as the status relay requires.
+const BINGO_KEYS = { line: 'bingoLine', multi: 'bingoMulti', blackout: 'bingoBlackout', near: 'bingoNear' };
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.data?.type !== 'bingo-event' || e.source !== bingoFrame?.contentWindow) return;
+  const key = BINGO_KEYS[e.data.kind];
+  if (!key) return;
+  // "One to go" also names the square(s) that would finish a line, as near<SquareId> (e.g. nearDoubledRooks).
+  const need = e.data.kind === 'near' && Array.isArray(e.data.need) ? e.data.need.filter((id) => /^[a-zA-Z]{1,20}$/.test(id)).slice(0, 3) : [];
+  recorder.record(lastLiveSpeed, { all: [key, ...need.map((id) => `near${id[0].toUpperCase()}${id.slice(1)}`)] });
+});
 addEventListener('chess-live', (e) => {
   const { events, where, speed, gameId, demo } = e.detail;
+  if (!demo && speed) lastLiveSpeed = speed;
   bingoFrame?.contentWindow?.postMessage({ type: 'bingo', events, where, live: true }, location.origin);
   if (demo) return;
   const isMove = !events.every((ev) => NOT_MOVES.has(ev.type));
   if (isMove && gameId && gameId !== countedGame) { countedGame = gameId; recorder.record(speed, { games: 1 }); }
   recorder.record(speed, { ids: squaresFor(events), all: tacticKeys(events), moves: isMove ? 1 : 0 });
+});
+
+// Rare moments: on the stream page, every rare or legendary square seen is sent with its game and position, so the
+// replay page (#/replays) can list the games worth watching again. Only the stream's own key may write them.
+const TIER_OF = Object.fromEntries(SQUARES.map((sq) => [sq.id, sq.tier]));
+addEventListener('chess-live', (e) => {
+  const { events, where, speed, gameId, demo, fen, players } = e.detail;
+  if (demo || !gameId || !streamTallyKey || !document.body.classList.contains('streaming')) return;
+  const ids = squaresFor(events).filter((id) => TIER_OF[id] === 'rare' || TIER_OF[id] === 'legendary');
+  if (!ids.length) return;
+  fetch(`/status/api/${encodeURIComponent(streamTallyKey)}/moment`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ gameId, speed, fen, where, ids, white: players?.white, black: players?.black }),
+  }).catch(() => { /* lost: only a replay entry */ });
 });
 
 // Test game (Test game button on the analysis board): a scripted rated 10+5 game on the real game screen.
@@ -600,20 +671,6 @@ function startTestGame() {
     onRematch: async () => startTestGame(),
   });
   game.open('test');
-// Rare moments: on the stream page, every rare or legendary square seen is sent with its game and position, so the
-// replay page (#/replays) can list the games worth watching again. Only the stream's own key may write them.
-const TIER_OF = Object.fromEntries(SQUARES.map((sq) => [sq.id, sq.tier]));
-addEventListener('chess-live', (e) => {
-  const { events, where, speed, gameId, demo, fen, players } = e.detail;
-  if (demo || !gameId || !streamTallyKey || !document.body.classList.contains('streaming')) return;
-  const ids = squaresFor(events).filter((id) => TIER_OF[id] === 'rare' || TIER_OF[id] === 'legendary');
-  if (!ids.length) return;
-  fetch(`/status/api/${encodeURIComponent(streamTallyKey)}/moment`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-    body: JSON.stringify({ gameId, speed, fen, where, ids, white: players?.white, black: players?.black }),
-  }).catch(() => { /* lost: only a replay entry */ });
-});
-
   attachBingo();
 }
 const goHome = () => { location.hash = ''; };

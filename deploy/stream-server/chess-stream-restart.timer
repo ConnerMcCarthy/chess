@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart the stream every day at 3:00 AM US Eastern
+
+# A fresh broadcast each day at a quiet hour: Twitch ends a single broadcast at 48 hours, and a restart also clears
+# the stream page's slow memory creep and picks up a new site build. try-restart does nothing if the stream is off.
+[Timer]
+OnCalendar=*-*-* 03:00:00 America/New_York
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

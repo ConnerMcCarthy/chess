@@ -1,0 +1,6 @@
+[Unit]
+Description=Daily stream restart (only if it's running)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart chess-stream.service

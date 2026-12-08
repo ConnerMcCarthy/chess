@@ -69,6 +69,7 @@ let dealing = false;
 function mark(ids, where) {
   if (dealing) return;
   ids = ids.filter((id) => state.order.includes(id));   // squares not on this card don't count
+  const toGoBefore = lineState((i) => !!state.hits[state.order[i]]).toGo;
   const fresh = [];
   for (const id of ids) {
     const h = state.hits[id];
@@ -77,10 +78,13 @@ function mark(ids, where) {
   if (!ids.length) return;
   state.at = Date.now();
   const before = new Set(state.lines);
-  const { done } = lineState((i) => !!state.hits[state.order[i]]);
+  const { done, toGo } = lineState((i) => !!state.hits[state.order[i]]);
   const newLines = done.filter((l) => !before.has(l));
   state.lines = done;
   if (newLines.length) { state.total = (state.total || 0) + newLines.length; allTime += newLines.length; saveAllTime(); dealing = true; }
+  // Tell the stream page about BINGOs and near misses (it counts them, and the chat bot comments on them).
+  if (newLines.length) tellSite(state.order.every((id) => state.hits[id]) ? 'blackout' : newLines.length > 1 ? 'multi' : 'line');
+  else if (toGo === 1 && toGoBefore > 1) tellSite('near', missingForBingo());
   save();
   for (const id of ids) {
     const el = cellEl(id), h = state.hits[id];
@@ -108,6 +112,15 @@ function showLegendary(id) {
   const el = cellEl(id);
   confettiAt(el, 40);
   for (let k = 0; k < 2; k++) setTimeout(() => confetti(300 + Math.random() * 120, 330 + Math.random() * 60, 45, LEGEND_COLORS), 150 + k * 300);
+}
+// Only inside the play site's own page (the stream's Stream setup page listens); never from the demo or OBS.
+function tellSite(kind, need = []) {
+  if (embed && parent !== window) parent.postMessage({ type: 'bingo-event', kind, need }, location.origin);
+}
+// The squares that would each finish a line (lines with exactly one square left).
+function missingForBingo() {
+  const hit = (i) => !!state.hits[state.order[i]];
+  return [...new Set(LINES.map((line) => line.filter((c) => !hit(c))).filter((left) => left.length === 1).map(([c]) => state.order[c]))];
 }
 function celebrate(lineIdxs) {
   const blackout = state.order.every((id) => state.hits[id]);
