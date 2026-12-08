@@ -37,6 +37,12 @@ function loadState() {
 let state = loadState();
 const save = () => { if (!demo) localStorage.setItem(STORE, JSON.stringify(state)); };
 save();
+// Every BINGO ever on this page, kept apart from the card: it survives the 24-hour day and New card. Starts from
+// today's count the first time.
+const ALL_TIME = `${STORE}-all-time`;
+let allTime = Math.max((!demo && Number(localStorage.getItem(ALL_TIME))) || 0, state.total || 0);
+const saveAllTime = () => { if (!demo) localStorage.setItem(ALL_TIME, String(allTime)); };
+saveAllTime();
 
 // White pieces only: black ones are hard to see on the dark card.
 const icon = (sq) => (Array.isArray(sq.icon) ? sq.icon.map((p) => `<img src="/assets/pieces/cburnett/w${p.slice(1)}.svg" alt="">`).join('') : esc(sq.icon));
@@ -49,13 +55,10 @@ function renderCard() {
   }).join('');
   renderFooter();
 }
+// The footer: today's BINGO count (it starts over every 24 hours and with New card), and every BINGO ever.
 function renderFooter() {
-  const n = state.order.filter((id) => state.hits[id]).length;
-  const { done, toGo } = lineState((i) => !!state.hits[state.order[i]]);
-  $('#progress').innerHTML = n === CARD_SIZE ? '<b>BLACKOUT!</b> Every square' :
-    `<b>${n}</b>/16 marked · <b>${toGo}</b> to ${done.length ? 'the next line' : 'a line'}`;
-  const total = state.total || 0;
-  $('#bingos').textContent = total ? `${total} BINGO${total > 1 ? 'S' : ''} TODAY` : '';
+  const today = state.total || 0;
+  $('#bingos').innerHTML = `<span class="today">${today} BINGO${today === 1 ? '' : 'S'} TODAY</span> · ${allTime} TOTAL`;
 }
 const cellEl = (id) => grid.querySelector(`.cell[data-id="${id}"]`);
 
@@ -77,7 +80,7 @@ function mark(ids, where) {
   const { done } = lineState((i) => !!state.hits[state.order[i]]);
   const newLines = done.filter((l) => !before.has(l));
   state.lines = done;
-  if (newLines.length) { state.total = (state.total || 0) + newLines.length; dealing = true; }
+  if (newLines.length) { state.total = (state.total || 0) + newLines.length; allTime += newLines.length; saveAllTime(); dealing = true; }
   save();
   for (const id of ids) {
     const el = cellEl(id), h = state.hits[id];

@@ -124,3 +124,16 @@ test('tacticKeys: every tactic with its variants, letters only', async () => {
   assert.ok(keys.every((k) => /^[a-zA-Z]{1,24}$/.test(k)));
   assert.deepEqual(tacticKeys([{ type: 'checkmate', kind: null }]).sort(), ['checkmate', 'mateOther']);
 });
+
+test('bingo: at most one voice-line square (THE ROOOOK, Never play f3) on a card, each still dealt', async () => {
+  const { VOICE_SQUARES } = await import('../src/bingo-core.js');
+  const each = Object.fromEntries(VOICE_SQUARES.map((id) => [id, 0]));
+  for (let n = 0; n < 4000; n++) {
+    const card = dealCard();
+    const voiced = card.filter((id) => VOICE_SQUARES.includes(id));
+    assert.ok(voiced.length <= 1, card.join());
+    assert.equal(new Set(card).size, 16);
+    voiced.forEach((id) => each[id]++);
+  }
+  for (const id of VOICE_SQUARES) assert.ok(each[id] > 100, `${id} dealt ${each[id]} times`);
+});

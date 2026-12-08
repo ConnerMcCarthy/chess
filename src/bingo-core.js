@@ -170,8 +170,19 @@ export function shuffled(ids = DEALT.map((s) => s.id), rnd = Math.random) {
 // - Four common squares go on the diagonals, two on each.
 export const DIAGONAL_CELLS = [[0, 5, 10, 15], [3, 6, 9, 12]];
 export const TWO_LINE_CELLS = [1, 2, 4, 7, 8, 11, 13, 14];
+// Squares with a voice line on the stream (THE ROOOOK, Never play f3): at most one of them on a card.
+export const VOICE_SQUARES = ['exchangeSac', 'fThree'];
 export function dealCard(rnd = Math.random) {
-  const pick = (tier) => shuffled(SQUARES.filter((s) => s.tier === tier).map((s) => s.id), rnd).slice(0, CARD_MIX[tier]);
+  const tiers = Object.keys(CARD_MIX);
+  const picked = Object.fromEntries(tiers.map((tier) => [tier, shuffled(SQUARES.filter((s) => s.tier === tier).map((s) => s.id), rnd)]));
+  const dealt = () => tiers.flatMap((tier) => picked[tier].slice(0, CARD_MIX[tier]));
+  // Both voice squares dealt: drop one at random (its tier's next square takes its place).
+  const voiced = dealt().filter((id) => VOICE_SQUARES.includes(id));
+  if (voiced.length > 1) {
+    const drop = voiced[Math.floor(rnd() * voiced.length) % voiced.length];
+    for (const tier of tiers) picked[tier] = picked[tier].filter((id) => id !== drop);
+  }
+  const pick = (tier) => picked[tier].slice(0, CARD_MIX[tier]);
   const common = pick('common'), medium = pick('medium'), long = [...pick('rare'), ...pick('legendary')];
   const card = new Array(CARD_SIZE).fill(null);
   const edges = shuffled(TWO_LINE_CELLS, rnd);
