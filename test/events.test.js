@@ -152,3 +152,14 @@ test('followsFrom: only a position one move on counts (a TV jump does not)', asy
   assert.equal(followsFrom('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1', 'e5d6'), true);
   assert.equal(followsFrom('8/P5k1/8/8/8/8/6K1/8 w - - 0 1', 'N7/6k1/8/8/8/8/6K1/8 b - - 0 1', 'a7a8n'), true);
 });
+
+test('underpromotion counts even when the move text lacks the piece or names the wrong one', async () => {
+  const before = '8/5P2/8/8/8/8/8/k5K1 w - - 0 1';
+  const g = new Chess(before); g.move({ from: 'f7', to: 'f8', promotion: 'n' });
+  for (const lm of ['f7f8n', 'f7f8', 'f7f8q']) {
+    const promo = analyzeMove(before, g.fen(), lm, Chess).find((e) => e.type === 'promotion');
+    assert.equal(promo?.piece, 'n', lm);
+  }
+  // A pawn that didn't reach the last rank is still checked strictly.
+  assert.deepEqual(analyzeMove('8/8/8/8/8/5P2/8/k5K1 w - - 0 1', '8/8/8/8/5P2/8/8/k5K1 b - - 0 1', 'f3f4n', Chess), []);
+});

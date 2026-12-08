@@ -23,7 +23,7 @@ export const SQUARES = [
   { id: 'checkmate', tier: 'medium', name: 'Checkmate', icon: '🏁' },                           // 22%
   { id: 'knightFork', tier: 'medium', name: 'Knight fork', icon: ['wN'] },                      // 19%
   { id: 'castlingLost', tier: 'medium', name: 'Castling lost', icon: ['bK', 'bR'] },            // 16%
-  { id: 'scramble', tier: 'medium', name: 'Time scramble', icon: '⏰' },                         // est.
+  { id: 'scramble', tier: 'common', name: 'Time scramble', icon: '⏰' },                         // est.; stream 23.5/100 (once a game; retiered 2026-12-08)
   { id: 'knightSac', tier: 'medium', name: 'Knight sac', icon: ['bN'] },                        // 14%
   { id: 'bishopSac', tier: 'medium', name: 'Bishop sac', icon: ['bB'] },                        // 13%
   { id: 'skewerCheck', tier: 'medium', name: 'Skewer with check', icon: ['wQ', 'bK'] },         // 13%
@@ -62,7 +62,7 @@ export const SQUARES = [
   { id: 'smothered', tier: 'legendary', name: 'Smothered mate', icon: ['bN'] },                 // 0.1%
   { id: 'insufficient', tier: 'legendary', name: 'Insuf­ficient material', icon: ['wK', 'bK'] }, // 0.1%
   { id: 'zugzwang', tier: 'legendary', name: 'Zugzwang', icon: '⛓️' },                          // est.
-  { id: 'trapped', tier: 'legendary', name: 'Trapped piece', icon: '🪤' },                           // 6.7%; stream 1.0/100 (retiered 2026-12-06)
+  { id: 'trapped', tier: 'rare', name: 'Trapped piece', icon: '🪤' },                           // 6.7%; stream 2.4/100 (retiered 2026-12-08)
   { id: 'queenSac', tier: 'rare', name: 'Queen sac', icon: ['bQ'] },                            // ~5%; stream 2.4/100 (retiered 2026-12-07)
   { id: 'tripled', tier: 'legendary', name: 'Tripled pawns', icon: ['wP', 'wP', 'wP'] },             // 2.4%; stream 1.1/100 (retiered 2026-12-06)
   { id: 'bishopKnight', tier: 'rare', name: 'Bishop vs knight', icon: ['wB', 'bN'] },           // 2.0%; stream 2.6/100 (retiered 2026-12-07)

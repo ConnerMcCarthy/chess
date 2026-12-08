@@ -51,7 +51,11 @@ export function followsFrom(prevFen, fen, lm) {
   } else {
     if (kind === 'p' && fileDiff !== 0 && !target) delete b[to[0] + from[1]];   // en passant
     delete b[from];
-    b[to] = lm[4] ? (white ? lm[4].toUpperCase() : lm[4].toLowerCase()) : p;
+    // A pawn reaching the last rank: whatever it became in the new position (any queen, rook, bishop or knight of
+    // its colour), so an underpromotion isn't lost when a feed writes the move without the piece or with the wrong one.
+    const became = after[to];
+    const promoted = kind === 'p' && (to[1] === '8' || to[1] === '1') && became && 'qrbn'.includes(became.toLowerCase()) && isWhite(became) === white;
+    b[to] = promoted ? became : lm[4] ? (white ? lm[4].toUpperCase() : lm[4].toLowerCase()) : p;
   }
   for (const f of FILES) for (let r = 1; r <= 8; r++) if ((b[f + r] || null) !== (after[f + r] || null)) return false;
   return true;
@@ -96,7 +100,12 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
     events.push({ type: 'capture', square: to, epSquare, color, victim: 'p', victimColor: color === 'w' ? 'b' : 'w' });
   }
 
-  if (lm.length === 5) events.push({ type: 'promotion', square: to, color, piece: lm[4] });
+  // Promotion: the piece is read off the position after the move (the move text's letter only as a fallback), so an
+  // underpromotion counts even if a feed writes the move without it.
+  if (kind === 'p' && (to[1] === '8' || to[1] === '1')) {
+    const got = boardFromFen(fen)[to];
+    events.push({ type: 'promotion', square: to, color, piece: (got && got.toLowerCase() !== 'p' ? got : lm[4] || 'q').toLowerCase() });
+  }
 
   // Forced to go uncastled: a check drove the king out while it could still castle, so castling is gone for good.
   if (kind === 'k' && !castled) {
