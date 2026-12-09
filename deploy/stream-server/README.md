@@ -7,8 +7,10 @@ horizontal one and a vertical one, the same two connections Restream's OBS plugi
 - `setup.sh` (run once with sudo): installs Xvfb, PulseAudio, ffmpeg and Chrome, and creates the `streamer`
   user, the services, `/etc/chess-stream/env` (from `env.example`) and an empty `/etc/chess-stream/key`.
 - `stream.sh`: the virtual screen, the sound card, Chrome in kiosk mode, and ffmpeg (one capture, two outputs).
-- `chess-stream-restart.timer`: restarts the stream every day at 3:00 AM US Eastern (only if it is running), so
+- `chess-stream-restart.timer`: restarts the stream every day at 9:00 AM US Eastern (only if it is running), so
   each broadcast stays well under Twitch's 48-hour cutoff.
+  To change the time: install the edited timer, then `sudo systemctl daemon-reload` only. Restarting the timer
+  (`systemctl restart chess-stream-restart.timer`) fires it at once and restarts the stream.
 - `chess-stream.service`: runs `stream.sh`. `chess-stream-autostop.service`: shuts the box down `MAX_HOURS`
   after boot.
 - Settings: `/etc/chess-stream/env`. Restream key: `/etc/chess-stream/key` (one line, owner streamer, mode
