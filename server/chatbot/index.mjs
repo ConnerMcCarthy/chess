@@ -17,7 +17,7 @@ import { startYouTube } from './youtube.mjs';
 import { startGmWatch, pickLine, forPlatform } from './gm-watch.mjs';
 import { startBingoWatch, RARE_PICKS } from './bingo-watch.mjs';
 import { createChatLog } from './chatlog.mjs';
-import { viewerRequest, requestStore, CHANNEL_NAMES } from './requests.mjs';
+import { viewerRequest, requestStore, carryOut } from './requests.mjs';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -91,33 +91,8 @@ function onMessage(msg) {
   if (!limiter.allow(msg.userKey)) return;
   if (queue.length >= 5) return;                       // chat is flooding: drop rather than fall behind
   limiter.record(msg.userKey);
-  queue.push({ ...msg, recent: r.slice(0, -1), receivedAt: Date.now(), note: actOn(msg) });
+  queue.push({ ...msg, recent: r.slice(0, -1), receivedAt: Date.now() });
   drain();
-}
-
-// Carry out an engine or channel request and describe it for Claude ('' when the message asks for neither).
-function actOn(msg) {
-  const req = viewerRequest(msg.text);
-  if (!req) return '';
-  const notes = [];
-  const min = REQUEST_MS / 60_000;
-  if (req.engine) {
-    const r = requests.engine(REQUEST_MS);
-    notes.push(r === 'on' ? `The engine bar (Stockfish) is now showing left of the board for the next ${min} minutes.` : 'The engine bar is already showing left of the board (it turns off a few minutes after it was first asked for).');
-    log.info(`[request] engine bar ${r} (${msg.user})`);
-  }
-  if (req.channel) {
-    const name = CHANNEL_NAMES[req.channel];
-    const why = req.ratings ? ' The viewer doubted the players are top rated.' : '';
-    if (tvNow() === req.channel) notes.push(`The stream is already showing Lichess TV ${name}.${why}`);
-    else {
-      requests.switchTo(req.channel, REQUEST_MS);
-      notes.push(`The stream is now switching to Lichess TV ${name} (the top-rated ${name} game) for the next ${min} minutes${req.channel === TV ? '' : `, then back to ${CHANNEL_NAMES[TV] || TV}`}.${why}`);
-      log.info(`[request] channel ${req.channel} (${msg.user})`);
-    }
-  }
-  if (req.refused) notes.push(`Viewers can switch the stream to Bullet, Blitz or UltraBullet (also called hyperbullet) for ${min} minutes, but not Rapid or Classical: say so.`);
-  return notes.join(' ');
 }
 
 async function drain() {
@@ -125,7 +100,9 @@ async function drain() {
   busy = true;
   while (queue.length) {
     const msg = queue.shift();
-    const raw = msg.fixed ?? await brain.reply(msg);
+    // Claude decides what the message wants; engine and channel requests get the bot's own fixed line.
+    const out = msg.fixed != null ? { text: msg.fixed, action: 'none' } : await brain.reply(msg);
+    const raw = out && (out.action !== 'none' ? carryOut(out.action, requests, { tvNow, tv: TV, ms: REQUEST_MS, log }) : out.text);
     const text = raw && cleanReply(raw, { maxLen: MAX_LEN, allowedHosts: ALLOWED_HOSTS });
     if (!text) continue;
     const target = DELAY_MIN_MS + Math.random() * (DELAY_MAX_MS - DELAY_MIN_MS);

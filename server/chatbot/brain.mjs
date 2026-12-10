@@ -7,13 +7,16 @@ import { STSClient, GetWebIdentityTokenCommand } from '@aws-sdk/client-sts';
 import { readFileSync } from 'node:fs';
 
 const LICHESS = 'https://lichess.org';
+// Stream requests Claude can recognise. The bot carries them out and posts its own fixed line (requests.mjs).
+export const ACTIONS = ['none', 'engine', 'bullet', 'blitz', 'ultraBullet', 'higherRated', 'rapidOrClassical'];
 const REPLY_SCHEMA = {
   type: 'object',
   properties: {
     why: { type: 'string', description: 'A few words on what kind of message this is and how to answer. Never posted.' },
+    action: { type: 'string', enum: ACTIONS, description: 'What the viewer asks the stream to do, or none.' },
     reply: { type: 'string', description: 'Exactly the chat message to post, or SKIP.' },
   },
-  required: ['why', 'reply'],
+  required: ['why', 'action', 'reply'],
   additionalProperties: false,
 };
 const TV_TTL_MS = 20_000;
@@ -43,13 +46,15 @@ How to reply:
   has this been live?", "does this ever end?") get a hype line about it running 24/7, never an explanation of the
   counter. Answer with one of these, exactly as written, mixing them up: "24/7 Baby 😎", "It never stops 😎",
   "24/7, we never sleep 😎"
-- Engine and channel requests: when a "Stream action" line comes with the message, the stream has already done it.
-  Confirm it in a few plain words, at most about 8. No names, ratings, explanations or praise. For example:
-  doubting the ratings -> Switching to higher rated players.
-  already on the top-rated game -> These are the top rated players right now.
-  engine -> Engine bar's up for 5 min.
-  channel -> Switching to Blitz for 5 min.
-  Without a "Stream action" line, never claim the stream did something.
+- Stream requests: set "action" when the viewer wants the stream to do something, and then write SKIP as the reply
+  (the bot posts its own confirmation):
+  engine: they want to see the engine or eval ("can we see the engine?", "wheres the eval", "eval pls").
+  bullet / blitz / ultraBullet: they want to watch that speed ("can we watch blitz?", "switch to bullet").
+    Hyperbullet and ultra bullet mean ultraBullet.
+  higherRated: they doubt the players are top rated or want stronger players ("these arent 3000 rated players").
+  rapidOrClassical: they ask to watch Rapid or Classical (that can't be requested).
+  Just mentioning a word isn't a request: "the engine would hate this move" or "bullet is so fast" is action none.
+  Everything else is action none, answered as usual. Never claim the stream did something yourself.
 - Never validate or flatter the viewer ("Fair doubt!", "Great question", "Good call"): just answer.
 - The only links you may write are chesseffects.app and lichess.org (bare, no https://).
 - Don't give move-by-move engine analysis or predict who will win.
@@ -96,14 +101,13 @@ ${knowledge}`,
   }
 
   // Returns reply text, or null when Claude chose not to answer (or the call failed).
-  // note: what the stream just did for this message (engine bar on, channel switched), for Claude to confirm.
-  async function reply({ platform: shownOn, as, user, text, recent = [], note = '' }) {
+  // Returns { text, action }: text is the reply to post (null for none), action one of ACTIONS. null if the call failed.
+  async function reply({ platform: shownOn, as, user, text, recent = [] }) {
     const platform = as || shownOn;   // the terminal test mode passes as: "Twitch"
     const context = [
       `Right now: ${await rightNow()}`,
       recent.length ? `Recent chat (oldest first):\n${recent.map((r) => `${r.user}: ${r.text}`).join('\n')}` : '',
       `New message on ${platform} from ${user}:\n<message>${text}</message>`,
-      note ? `Stream action for this message (from the stream itself, not the viewer): ${note}` : '',
     ].filter(Boolean).join('\n\n');
 
     try {
@@ -119,11 +123,14 @@ ${knowledge}`,
       });
       if (res.stop_reason === 'refusal') return null;
       const raw = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
-      let out = '';
-      try { out = String(JSON.parse(raw).reply || '').trim(); } catch { log.warn?.(`[brain] unreadable reply: ${raw.slice(0, 200)}`); }
-      log.info?.(`[brain] ${platform} ${user}: ${JSON.stringify(text)} -> ${JSON.stringify(out)} (in ${res.usage.input_tokens}+${res.usage.cache_read_input_tokens || 0} cached, out ${res.usage.output_tokens})`);
-      if (!out || /^SKIP\b/.test(out)) return null;
-      return out;
+      let out = '', action = 'none';
+      try {
+        const j = JSON.parse(raw);
+        out = String(j.reply || '').trim();
+        if (ACTIONS.includes(j.action)) action = j.action;
+      } catch { log.warn?.(`[brain] unreadable reply: ${raw.slice(0, 200)}`); }
+      log.info?.(`[brain] ${platform} ${user}: ${JSON.stringify(text)} -> ${action !== 'none' ? `[${action}] ` : ''}${JSON.stringify(out)} (in ${res.usage.input_tokens}+${res.usage.cache_read_input_tokens || 0} cached, out ${res.usage.output_tokens})`);
+      return { text: !out || /^SKIP\b/.test(out) ? null : out, action };
     } catch (e) {
       if (e instanceof Anthropic.RateLimitError) log.warn?.('[brain] rate limited');
       else if (e instanceof Anthropic.AuthenticationError) log.error?.(`[brain] Claude sign-in failed: ${e.message}`);

@@ -222,3 +222,17 @@ test('greetings are mirrored, other lines are not', async () => {
   assert.equal(greeting('hi im selling followers'), null);
   assert.equal(greeting('pin!'), null);
 });
+
+test('stream requests get fixed confirmation lines', async () => {
+  const { requestStore, carryOut } = await import('../server/chatbot/requests.mjs');
+  const store = requestStore('/nonexistent/x.json', { write: false });
+  const opts = { tvNow: () => store.channel('bullet'), tv: 'bullet', ms: 300_000, log: {} };
+  assert.equal(carryOut('engine', store, opts), "Engine bar's up for 5 min.");
+  assert.equal(carryOut('engine', store, opts), "Engine bar's already up.");
+  assert.equal(carryOut('higherRated', store, opts), 'These are the top rated players right now.');
+  assert.equal(carryOut('blitz', store, opts), 'Switching to Blitz for 5 min.');
+  assert.equal(carryOut('blitz', store, opts), 'Already on Blitz.');
+  assert.equal(carryOut('higherRated', store, opts), 'Switching to higher rated players.');
+  assert.equal(carryOut('rapidOrClassical', store, opts), 'Only Bullet, Blitz or UltraBullet can be requested.');
+  assert.equal(carryOut('none', store, opts), null);
+});

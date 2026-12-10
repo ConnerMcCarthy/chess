@@ -19,7 +19,8 @@ const CHANNELS = [
 const RATING = /\b(3000|3k|2900|2800|rated|rating|ratings|elo|(best|top) (players?|rated))\b/i;
 const DOUBT = /\b(aren'?t|arent|isn'?t|isnt|not|no way|fake|lie|lies|lying|cap|low|lower|weak|where)\b/i;
 
-// Pure: what does this chat line ask the stream to do?
+// Pure, and only a hint: might this chat line be a request? It lets lines like "eval pls" (no "?") reach Claude,
+// which decides what the message actually wants (brain.mjs ACTIONS).
 // { engine?: true, channel?: id, refused?: true, ratings?: true } or null.
 export function viewerRequest(text) {
   const t = String(text || '');
@@ -58,4 +59,30 @@ export function requestStore(file, { now = () => Date.now(), write = true } = {}
       state = { ...state, channel, channelUntil: now() + ms }; save(); return 'on';
     },
   };
+}
+
+// Carry out the action Claude picked and return the bot's fixed chat line (no Claude call for confirmations).
+// tvNow: the channel on screen now; tv: the stream's own channel; ms: how long a request lasts.
+export function carryOut(action, store, { tvNow, tv = 'bullet', ms = 5 * 60_000, log = console } = {}) {
+  const min = Math.round(ms / 60_000);
+  if (action === 'engine') {
+    const r = store.engine(ms);
+    log.info?.(`[request] engine bar ${r}`);
+    return r === 'on' ? `Engine bar's up for ${min} min.` : "Engine bar's already up.";
+  }
+  if (action === 'higherRated') {
+    if (tvNow() === 'bullet') return 'These are the top rated players right now.';
+    store.switchTo('bullet', ms);
+    log.info?.('[request] channel bullet (higher rated)');
+    return 'Switching to higher rated players.';
+  }
+  if (CHANNEL_NAMES[action]) {
+    const name = CHANNEL_NAMES[action];
+    if (tvNow() === action) return `Already on ${name}.`;
+    store.switchTo(action, ms);
+    log.info?.(`[request] channel ${action}`);
+    return action === tv ? `Back to ${name}.` : `Switching to ${name} for ${min} min.`;
+  }
+  if (action === 'rapidOrClassical') return 'Only Bullet, Blitz or UltraBullet can be requested.';
+  return null;
 }
