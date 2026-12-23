@@ -83,9 +83,15 @@ export function autoLimiter(gapMs, now = () => Date.now(), { last = -Infinity, o
   };
 }
 
-// A chat line that is only a greeting ("yo", "hi chat", "hello!", "yo @bot"): the bot mirrors it back.
-const GREETING = /^(yo+|hi+|hello+|hey+|heya|hiya|ello|oi|sup|wassup|whats ?up|what's ?up|wsg|howdy|hola|gm|good (morning|afternoon|evening))( (chat|all|everyone|guys|yall|y'all|bot|people|there))?[!.~ ]*$/i;
+// A chat line that is only a greeting ("yo", "hi chat", "HEYAA^^", "wassuupp", "yo @bot"): the bot mirrors it back.
+// Letters may be stretched, and a smiley, emoji or ! may follow.
+const HELLO = "yo+|hi+|h+e+l+o+|el{2,}o+|h+e+y+a*|hi+ya+|oi+|s+u+p+|wa+[sz]+u+p+|what'?s+ ?u+p+|wsg+|howdy+|hola+|gm|good (?:morning|afternoon|evening)";
+const TO_WHOM = "chat|all|everyone|guys|yall|y'all|bot|people|there";
+const TAIL = '\\^_*\\^|[:;=]-?[)dp3]|<3|xd|\\p{Extended_Pictographic}\\uFE0F?|[!.~]';
+const GREETING = new RegExp(`^(?:${HELLO})(?: (?:${TO_WHOM}))?(?:\\s*(?:${TAIL}))*$`, 'iu');
 export function greeting(text) {
   const t = String(text || '').replace(/@\w+/g, '').replace(/\s+/g, ' ').trim();
   return t.length <= 30 && GREETING.test(t) ? t : null;
 }
+// The same greeting however it's stretched or decorated: "Yooo!" and "yo chat" are both "yo".
+export const greetingKey = (g) => g.toLowerCase().split(' ')[0].replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1');

@@ -212,7 +212,7 @@ test('viewer requests: doubting the ratings switches to bullet', async () => {
 });
 
 test('greetings are mirrored, other lines are not', async () => {
-  const { greeting } = await import('../server/chatbot/gate.mjs');
+  const { greeting, greetingKey } = await import('../server/chatbot/gate.mjs');
   assert.equal(greeting('yo'), 'yo');
   assert.equal(greeting('Yooo'), 'Yooo');
   assert.equal(greeting('hi chat!'), 'hi chat!');
@@ -221,6 +221,10 @@ test('greetings are mirrored, other lines are not', async () => {
   assert.equal(greeting('yo what site is this'), null);
   assert.equal(greeting('hi im selling followers'), null);
   assert.equal(greeting('pin!'), null);
+  for (const g of ['Heyaa', 'HEYAA^^', 'wassuupp', 'hiii :)', 'heyy chat 👋', 'whats up', 'heya', 'ello']) assert.equal(greeting(g), g);
+  for (const g of ['elo', 'supper', 'hey thats a fork', 'he is hacking', '^^', 'oh i see']) assert.equal(greeting(g), null);
+  assert.equal(greetingKey('Yooo!'), greetingKey('yo chat'));
+  assert.notEqual(greetingKey('HEYAA^^'), greetingKey('wassuupp'));
 });
 
 test('stream requests get fixed confirmation lines', async () => {

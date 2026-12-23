@@ -10,7 +10,7 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { shouldConsider, Limiter, cleanReply, autoLimiter, greeting } from './gate.mjs';
+import { shouldConsider, Limiter, cleanReply, autoLimiter, greeting, greetingKey } from './gate.mjs';
 import { createBrain } from './brain.mjs';
 import { startTwitch } from './twitch.mjs';
 import { startYouTube } from './youtube.mjs';
@@ -75,12 +75,12 @@ function onMessage(msg) {
   const r = recent[msg.platform];
   r.push({ user: msg.user, text: msg.text.slice(0, 200) });
   if (r.length > 8) r.shift();
-  // "yo" gets "yo" back (no Claude call), once per viewer every GREET_HOURS.
+  // "yo" gets "yo" back (no Claude call): each kind of greeting once per viewer every GREET_HOURS.
   const hello = greeting(msg.text);
   if (hello) {
-    const t = Date.now(), last = greeted.get(msg.userKey) ?? -Infinity;
+    const t = Date.now(), key = `${msg.userKey} ${greetingKey(hello)}`, last = greeted.get(key) ?? -Infinity;
     if (t - last < GREET_MS || queue.length >= 5) return;
-    greeted.set(msg.userKey, t);
+    greeted.set(key, t);
     if (greeted.size > 5000) greeted.clear();
     queue.push({ ...msg, fixed: hello, receivedAt: t });
     drain();
