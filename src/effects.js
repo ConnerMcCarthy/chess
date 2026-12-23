@@ -84,6 +84,9 @@ export class Effects {
     this.maxFps = 0;                   // 0: every display frame; the stream page sets 30 (ffmpeg captures 30)
     this.resize();
     addEventListener('resize', () => this.resize());
+    // A hidden tab gets no frames, so effects would pile up and all start at once on return: add() skips them while
+    // hidden, and this drops whatever was running (and any shake built up) when the tab is hidden or shown.
+    document.addEventListener('visibilitychange', () => this.clear());
     let last = performance.now();
     const loop = (now) => {
       requestAnimationFrame(loop);
@@ -110,7 +113,7 @@ export class Effects {
     return { x: x + (col + 0.5) * s, y: y + (row + 0.5) * s, s };
   }
 
-  add(item) { this.items.push(item); }
+  add(item) { if (!document.hidden) this.items.push(item); }
 
   // Stop every running effect (e.g. when the board jumps to another position). Timed follow-ups still queued
   // with setTimeout are short and harmless.

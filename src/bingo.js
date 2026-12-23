@@ -172,6 +172,7 @@ const parts = [];
 const COLORS = ['#ffd36b', '#ff9f6b', '#9b7bff', '#5ee7ff', '#ff5c78', '#ffffff'];
 const LEGEND_COLORS = ['#b48cff', '#ffe08a', '#ffffff', '#9b7bff', '#ffd36b'];
 function confetti(x, y, n, colors = COLORS) {
+  if (document.hidden) return;   // a hidden tab draws nothing: it would all burst at once on return
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 180 + Math.random() * 520;
     parts.push({ x: x + 60, y: y + 60, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 260, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16,
@@ -182,6 +183,11 @@ function confettiAt(el, n) {
   const s = $('#stage').getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / 600;
   confetti((r.left + r.width / 2 - s.left) / k, (r.top + r.height / 2 - s.top) / k, n);
 }
+// Back from a hidden tab: drop the animations that were waiting to start (the squares stay marked).
+document.addEventListener('visibilitychange', () => {
+  parts.length = 0;
+  for (const c of ['pop', 'line', 'go', 'flash', 'legendflash']) document.querySelectorAll(`.${c}`).forEach((el) => el.classList.remove(c));
+});
 let last = performance.now();
 const MAX_FPS = /embed=1/.test(location.hash) ? 30 : 0;   // in the stream page: ffmpeg captures 30
 let clean = false;
