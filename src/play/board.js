@@ -75,6 +75,14 @@ export class Board {
           const rookSq = (m.flags.includes('k') ? 'h' : 'a') + m.from[1];
           this.castleBy.set(m.from + rookSq, m.to);
           this.dests.get(m.from).push(rookSq);
+        } else if (/^[kq]$/.test(m.flags)) {
+          // Chess960: also by moving the king to where it lands, when that's two or more squares away (closer could
+          // be a plain king move).
+          const kingTo = (m.flags === 'k' ? 'g' : 'c') + m.from[1];
+          if (Math.abs(FILES.indexOf(kingTo[0]) - FILES.indexOf(m.from[0])) >= 2 && !this.dests.get(m.from).includes(kingTo) && !chess.get(kingTo)) {
+            this.castleBy.set(m.from + kingTo, m.to);
+            this.dests.get(m.from).push(kingTo);
+          }
         }
       }
     }

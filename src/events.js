@@ -2,7 +2,7 @@
 // No DOM here, so it can be tested in Node.
 
 import { attackersOf, attacks, detectTactics, mateKind, removedDefender, counterattack } from './tactics.js';
-import { doubledRooks, frozenPawns, detectSacrifice, detectQueenSac, tripledPawns, endgameKind } from './moments.js';
+import { doubledRooks, alekhineGun, frozenPawns, detectSacrifice, detectQueenSac, tripledPawns, endgameKind } from './moments.js';
 
 const FILES = 'abcdefgh';
 
@@ -170,6 +170,7 @@ export function analyzeMove(prevFen, fen, lm, Chess, { earlier = null } = {}) {
   if (!mate && !castled) {
     const after = boardFromFen(fen);
     try { const d = doubledRooks(before, after, from, to); if (d) events.push(d); } catch { /* ignore */ }
+    try { const g = alekhineGun(before, after, color); if (g) events.push(g); } catch { /* ignore */ }
     try {
       const frozen = frozenPawns(after);
       if (frozen && !frozenPawns(before) && !events.some((e) => e.type === 'stalemate')) events.push({ type: 'frozen', squares: frozen, color });
@@ -245,7 +246,12 @@ export function pinAttack(fen, to, Chess) {
     const escapes = game.moves({ square: target, verbose: true }).some((m) => {
       const g = new Chess(game.fen());
       g.move(m);
-      return !g.isAttacked(m.to, color);
+      if (g.isAttacked(m.to, color)) return false;
+      // Pinned to the queen: it may legally step off the line, but that loses her, so it's only a way out if she is
+      // still shielded, or if it comes with check or takes a queen.
+      const after = boardFromFen(g.fen());
+      const queenLost = after[pin.behind]?.toLowerCase() === 'q' && attacks(after, pin.pinner).includes(pin.behind);
+      return !queenLost || g.inCheck() || m.captured === 'q';
     });
     if (escapes) continue;
     return { type: 'pinAttack', square: to, target, pinner: pin.pinner, behind: pin.behind, color, piece: kind };
@@ -279,6 +285,17 @@ export function positionOver(fen, Chess, { turnKnown = true } = {}) {
     return ['w', 'b'].some((c) => { try { return new Chess(`${place} ${c} - - 0 1`).isCheckmate(); } catch { return false; } });
   }
   try { return new Chess(withoutCastling(fen)).isGameOver(); } catch { return false; }
+}
+
+// Which draw effect to show. Lichess only says "draw", so work out why from the positions of the game (oldest first):
+// 'scales' when the board made it a draw (repetition, 50-move rule, not enough material), 'halves' when it didn't,
+// so the players agreed. (With part of the game missing, a repetition can look like an agreement.)
+export function drawStyle(fens, Chess) {
+  const last = fens[fens.length - 1];
+  if (!last) return 'scales';
+  const key = (f) => f.split(' ').slice(0, 2).join(' ');
+  if (fens.filter((f) => key(f) === key(last)).length >= 3 || Number(last.split(' ')[4]) >= 100) return 'scales';
+  try { return new Chess(withoutCastling(last)).isInsufficientMaterial() ? 'scales' : 'halves'; } catch { return 'halves'; }
 }
 
 // Watching someone else's game: in the fast speeds the pulse would flick on and off with every move, so it waits

@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { analyzeMove, boardFromFen, followsFrom, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel, noLowPulse } from './events.js';
+import { analyzeMove, boardFromFen, drawStyle, followsFrom, kingSquare, lowClockMs, lowTimeLevel, positionOver, speedOf, watchLowLevel, noLowPulse } from './events.js';
 import { limitPerGame } from './moments.js';
 import { Effects } from './effects.js';
 import { materialDiff } from './material.js';
@@ -45,6 +45,8 @@ function save() {
 let orientation = cfg.flip ? 'black' : 'white';
 let myColor = null;      // 'white' | 'black' | null when watching someone else
 let prevFen = null;
+let gameFens = [];     // every position seen this game, to tell a repetition from an agreed draw
+let deadDraw = false;  // a move just reached a dead draw: show it once Lichess ends the game
 let recentFens = [];   // positions before prevFen, oldest first (for sacrifices)
 let seen = {};         // moments shown this game, for repeat cooldowns (moments.js COOLDOWN)
 let gameEnded = false;
@@ -83,7 +85,9 @@ function handleLine(msg) {
       for (const ev of events) fx.play(ev);
       recentFens = [...recentFens, prevFen].slice(-4);
       if (events.some((e) => e.type === 'checkmate' || e.type === 'stalemate')) gameEnded = true;
+      else deadDraw = positionOver(fen, Chess);
     }
+    if (fen && fen !== prevFen) gameFens.push(fen);
     if (fen && positionOver(fen, Chess)) gameEnded = true;   // also dead draws, and games joined after the end
     if (fen) prevFen = fen;
     if (typeof msg.turns === 'number') movesSeen = msg.turns;
@@ -95,8 +99,9 @@ function handleLine(msg) {
   tickLowTime();
 
   const st = typeof msg.status === 'string' ? msg.status : msg.status?.name;
-  if (st && !['created', 'started'].includes(st) && prevFen && !gameEnded) {
+  if (st && !['created', 'started'].includes(st) && prevFen && (!gameEnded || (deadDraw && st === 'draw'))) {
     gameEnded = true;
+    deadDraw = false;
     fx.lowTime = 0;
     if (st === 'mate' || st === 'stalemate') return;  // already shown from the position
     const winner = msg.winner === 'white' ? 'w' : msg.winner === 'black' ? 'b' : null;
@@ -115,7 +120,7 @@ function handleLine(msg) {
       fx.play({ type: 'resign', winner, text, square: winner ? kingSquare(prevFen, winner === 'w' ? 'b' : 'w') : null, sub });
       return;
     }
-    fx.play({ type: st === 'draw' ? 'draw' : 'gameover', winner, text, ...(st === 'resign' && { sub }), kings: [kingSquare(prevFen, 'w'), kingSquare(prevFen, 'b')] });
+    fx.play({ type: st === 'draw' ? 'draw' : 'gameover', ...(st === 'draw' && { style: drawStyle(gameFens, Chess) }), winner, text, ...(st === 'resign' && { sub }), kings: [kingSquare(prevFen, 'w'), kingSquare(prevFen, 'b')] });
   }
 }
 
@@ -146,7 +151,7 @@ async function readNdjson(res, onMsg) {
   }
 }
 
-function resetGame() { prevFen = null; recentFens = []; seen = {}; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; increment = 0; movesSeen = 0; }
+function resetGame() { prevFen = null; gameFens = []; deadDraw = false; recentFens = []; seen = {}; gameEnded = false; fx.lowTime = 0; clockAt = null; speed = null; increment = 0; movesSeen = 0; }
 
 // Low-clock heartbeat from the last clock times, counted down for the side to move. In your own game it follows
 // your clock; when watching someone else (TV) it follows whoever is to move.
@@ -252,7 +257,7 @@ async function runDemo() {
   for (const g of DEMO_GAMES) {
     const chess = new Chess(g.fen);
     myColor = 'white'; orientation = cfg.flip ? 'black' : 'white';
-    prevFen = null; recentFens = []; seen = {}; gameEnded = false;
+    prevFen = null; gameFens = []; deadDraw = false; recentFens = []; seen = {}; gameEnded = false;
     handleLine({ fen: chess.fen(), wc: 60, bc: 60 });
     for (const [i, san] of g.moves.entries()) {
       await sleep(g.delay || 900);

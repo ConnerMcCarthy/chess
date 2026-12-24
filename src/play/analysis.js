@@ -24,12 +24,14 @@ export const PRESETS = [
   { name: 'Underpromotion', fen: '8/5P2/8/8/8/8/8/k5K1 w - - 0 1', move: 'f7f8n' },
   { name: 'Check', fen: 'rnbqkbnr/ppppp1pp/5p2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', move: 'd1h5' },
   { name: 'Fork', fen: '2r3k1/8/8/5N2/8/8/8/6K1 w - - 0 1', move: 'f5e7' },
+  { name: 'Fork and pin (stacked)', fen: '4k3/8/2n5/8/7b/8/8/3Q2K1 w - - 0 1', move: 'd1a4' },
   { name: 'Royal fork', fen: '2q1k3/8/8/8/4N3/8/8/7K w - - 0 1', move: 'e4d6' },
   { name: 'Octopus', fen: '4k3/5r2/8/1q6/2N5/8/8/7K w - - 0 1', move: 'c4d6' },
   { name: 'Bishop pin', fen: '4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1', move: 'f1b5' },
   { name: 'Rook pin', fen: '4k3/8/4n3/8/8/8/8/R4K2 w - - 0 1', move: 'a1e1' },
   { name: 'Queen pin', fen: '4k3/8/2n5/8/8/8/8/3QK3 w - - 0 1', move: 'd1a4' },
   { name: 'No escape', fen: 'r1bqkbnr/ppp2ppp/2np4/1B6/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', move: 'd4d5' },
+  { name: 'No escape (queen pin)', fen: 'r1b1kbnr/pppq1ppp/2np4/1B6/3P4/8/PPP2PPP/RNBQK1NR w KQkq - 0 1', move: 'd4d5' },
   { name: 'Trapped queen', fen: '6kq/7p/8/8/8/8/1P6/4B1K1 w - - 0 1', move: 'e1c3' },
   { name: 'Skewer', fen: '4k2q/8/8/8/8/8/8/R5K1 w - - 0 1', move: 'a1a8' },
   { name: 'Discovered attack', fen: 'k7/8/5q2/8/8/2N5/1B6/K7 w - - 0 1', move: 'c3e2' },
@@ -49,7 +51,11 @@ export const PRESETS = [
   { name: 'Rook endgame', fen: '4k3/8/8/3r4/8/8/3n4/3RK3 w - - 0 1', move: 'd1d2' },
   { name: 'Insufficient material', fen: '4k3/8/8/8/8/8/3p4/3NK3 w - - 0 1', move: 'e1d2' },
   { name: 'Time scramble', fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5', effect: { type: 'scramble', sub: '0:03 – 0:02' } },
-  { name: 'Draw', fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', effect: { type: 'draw', kings: ['e3', 'e6'] } },
+  { name: 'Draw (scales)', fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', effect: { type: 'draw', style: 'scales' } },
+  { name: 'Draw (agreed)', fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', effect: { type: 'draw', style: 'halves' } },
+  { name: "Alekhine's gun", fen: '2r3k1/pp3ppp/8/8/8/2R5/PPR2PPP/3Q2K1 w - - 0 1', move: 'd1c1' },
+  { name: 'Knight endgame', fen: '4k3/5ppp/8/3n4/8/2N5/3r1PPP/3K4 w - - 0 1', move: 'd1d2' },
+  { name: 'Knight sacrifice', fen: 'r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 1', moves: ['g5f7', 'e8f7'] },
   { name: 'Queen sacrifice', fen: 'r1b1k3/pp3p2/8/7Q/8/8/PP3PPP/RN2K3 w - - 0 1', moves: ['h5f7', 'e8f7'] },
   { name: 'Bishop sacrifice', fen: 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R2QK2R w KQ - 0 1', moves: ['d3h7', 'g8h7'] },
   { name: 'Exchange sac (The rook)', fen: '6k1/5ppp/5n2/8/8/8/6PP/5RK1 w - - 0 1', moves: ['f1f6', 'g7f6'] },
@@ -68,7 +74,7 @@ export const PRESETS = [
 ];
 
 // The test animations that also play a sound (sound.js FX_SOUND, the time-out shatter, en passant, queen sac).
-const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th', 'Promotion', 'Underpromotion', 'Checkmate', 'Exchange sac (The rook)', 'Never play f3'];
+const WITH_SOUND = ['Time out', 'Queen sacrifice', 'Frozen pawns', 'Stalemate', 'Double check', 'Zugzwang', 'En passant', 'Octopus', 'Upset on time', 'Check', 'Pigs on the 7th', 'Promotion', 'Underpromotion', 'Checkmate', 'Exchange sac (The rook)', 'Never play f3', 'Bishop sacrifice', 'Knight sacrifice', 'Trapped queen', "Alekhine's gun", 'Resign', 'Draw (scales)', 'Draw (agreed)'];
 const presetButtons = (sound) => PRESETS.map((p, i) => [p, i]).filter(([p]) => WITH_SOUND.includes(p.name) === sound)
   .sort(([a], [b]) => (sound ? WITH_SOUND.indexOf(a.name) - WITH_SOUND.indexOf(b.name) : 0))
   .map(([p, i]) => `<button class="small" data-preset="${i}">${esc(p.name)}</button>`).join('');
@@ -203,12 +209,13 @@ export class AnalysisView {
 
   // A whole game (from the replay page): start 4 moves before `target`, then step up to it with effects.
   // replay: { title, moments: [{ idx, name, tier, where }] }, shown above the moves and marked in the move list.
-  loadGame(nodes, target, replay = null) {
+  // from: start just before this move instead (a whole sequence, up to `target`).
+  loadGame(nodes, target, replay = null, from = null) {
     this.stopAuto(false);
     this.variant = 'standard';
     this.nodes = nodes;
     this.replay = replay;
-    this.idx = Math.max(0, target - 4);
+    this.idx = Math.max(0, from != null ? from - 2 : target - 4);
     this.save();
     this.render();
     this.autoTo(target);
@@ -421,7 +428,7 @@ export class AnalysisView {
       const next = this.replay?.moments.find((m) => m.idx > this.idx);
       return this.autoTo(next ? next.idx : this.nodes.length - 1);
     }
-    if (rp != null) { const m = this.replay?.moments[Number(rp)]; if (m) { this.stopAuto(false); this.go(Math.max(0, m.idx - 4)); this.autoTo(m.idx); } return; }
+    if (rp != null) { const m = this.replay?.moments[Number(rp)]; if (m) { this.stopAuto(false); this.go(Math.max(0, m.from != null ? m.from - 2 : m.idx - 4)); this.autoTo(m.idx); } return; }
     if (t.closest('[data-go], [data-preset], [data-line], button[data-an]')) this.stopAuto(false);   // you took over
     const go = t.closest('[data-go]');
     if (go) return this.go(Number(go.dataset.go));

@@ -58,7 +58,7 @@ export const SQUARES = [
   { id: 'castleCheck', tier: 'legendary', name: 'Castle with check', icon: ['wK', 'wR'] },      // 0.5%
   { id: 'stalemate', tier: 'legendary', name: 'Stalemate', icon: '🧊' },                        // 0.5%
   { id: 'pawnMate', tier: 'legendary', name: 'Pawn mate', icon: ['bP'] },                       // 0.27%
-  { id: 'underpromotion', tier: 'legendary', name: 'Under­promotion', icon: ['wP', 'wN'] },     // 0.23%
+  { id: 'underpromotion', tier: 'legendary', name: 'Under­promotion', icon: ['wP', 'wN'] },     // ~0.16% (the replay page splits it by piece: replays.js UNDER)
   { id: 'smothered', tier: 'legendary', name: 'Smothered mate', icon: ['bN'] },                 // 0.1%
   { id: 'insufficient', tier: 'legendary', name: 'Insuf­ficient material', icon: ['wK', 'bK'] }, // 0.1%
   { id: 'zugzwang', tier: 'legendary', name: 'Zugzwang', icon: '⛓️' },                          // est.

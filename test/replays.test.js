@@ -25,3 +25,11 @@ test('replays: a moment is found by its board, in order; none recorded means the
   assert.equal(momentIndex(nodes, [{ fen: 'c' }, { fen: 'b' }], 1), 3);   // the second b, after c
   assert.equal(momentIndex(nodes, [{ fen: null }], 0), 4);
 });
+
+test('replays: underpromotions are split by piece, each with its measured rate', () => {
+  const g = (where) => ({ moments: [{ id: 'underpromotion', tier: 'legendary', where }] });
+  assert.equal(Math.round(oneIn(g('51… d1=R · Peko1234'))), 1000);
+  assert.equal(Math.round(oneIn(g('60… a1=B · PoUyAn9001'))), 1667);
+  assert.equal(Math.round(oneIn(g('60. bxa8=N+ · X'), { underMinor: 0.5 })), 1667);
+  assert.equal(Math.round(oneIn(g(''))), 625);
+});

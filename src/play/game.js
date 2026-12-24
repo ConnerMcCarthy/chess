@@ -1,6 +1,6 @@
 // One live game: streams state from Lichess, renders board/clocks/moves, sends moves, fires effects.
 import { Chess } from 'chess.js';
-import { analyzeMove, kingSquare, lowClockMs, lowTimeLevel, noLowPulse } from '../events.js';
+import { analyzeMove, drawStyle, kingSquare, lowClockMs, lowTimeLevel, noLowPulse } from '../events.js';
 import { limitPerGame } from '../moments.js';
 import { Chess960 } from '../chess960.js';
 
@@ -22,9 +22,9 @@ const END_TEXT = {
   outoftime: 'Time out', aborted: 'Game aborted', noStart: 'Game aborted', insufficientMaterialClaim: 'Draw',
   variantEnd: 'King reached the hill', cheat: 'Game over', unknownFinish: 'Game over',
 };
-// Event types from detectTactics: these make up the post-game highlights.
-const TACTICS = new Set(['octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'uncastled', 'pinAttack']);
-const HL_DELAY = 4000, HL_STEP = 3300;
+// A move with one of these is a post-game highlight; the checkmate comes last.
+const TACTICS = new Set(['checkmate', 'octopus', 'fork', 'pin', 'skewer', 'discovered', 'doublecheck', 'trappedQueen', 'uncastled', 'pinAttack']);
+const HL_DELAY = 4000, HL_STEP = 3300, HL_MATE = 4500;
 const BANNER = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED', noStart: 'ABORTED' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,6 +66,7 @@ export class GameView {
     this.winner = null;
     this.clock = null;           // { wtime, btime, at }
     this.drawOffer = null;       // 'white' | 'black'
+    this.firstMove = null;       // { ms, at }: countdown to the abort when nobody makes their first move
     this.gone = null;            // { claimWinInSeconds }
     this.confirmResign = false;
     this.hillShown = false;
@@ -182,6 +183,9 @@ export class GameView {
     this.status = st.status;
     this.winner = st.winner || null;
     this.clock = { wtime: st.wtime, btime: st.btime, at: performance.now() };
+    // Lobby games: how long the side to move has for its first move before Lichess aborts the game.
+    const ex = st.expiration;
+    this.firstMove = ex ? { ms: ex.millisToMove - ex.idleMillis, at: performance.now() } : null;
     this.drawOffer = st.wdraw ? 'white' : st.bdraw ? 'black' : null;
 
     // A new move (or a takeback) while looking back: return to the live position, as on Lichess.
@@ -302,7 +306,8 @@ export class GameView {
     this.renderPlayers();
     this.fx.lowTime = 0;
     clearTimeout(this.hlTimer);
-    if (this.highlights.length) this.hlTimer = setTimeout(() => this.startHighlights(), HL_DELAY);
+    // Not when the mate just shown is the only one: that would only repeat it.
+    if (this.highlights.some((h) => !h.mate)) this.hlTimer = setTimeout(() => this.startHighlights(), HL_DELAY);
     if (this.status === 'mate' || this.status === 'stalemate') return;  // shown from the position already
     if (this.status === 'variantEnd' && this.isHill) {
       if (!this.hillShown) {
@@ -342,7 +347,7 @@ export class GameView {
       announce({ events: [{ type: 'resign' }], where: who ? `${who} resigned` : 'Resigned', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
       return;
     }
-    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(this.status === 'resign' && { sub }), kings: [kingSquare(this.chess.fen(), 'w'), kingSquare(this.chess.fen(), 'b')] });
+    this.fx.play({ type: this.status === 'draw' ? 'draw' : 'gameover', ...(this.status === 'draw' && { style: drawStyle([...this.befores, this.chess.fen()], Chess) }), winner: w, text, ...(this.status === 'resign' && { sub }), kings: [kingSquare(this.chess.fen(), 'w'), kingSquare(this.chess.fen(), 'b')] });
     if (this.status === 'draw') announce({ events: [{ type: 'draw' }], where: 'Drawn', speed: this.full?.speed, gameId: this.id, demo: !!this.demo });
   }
 
@@ -361,6 +366,7 @@ export class GameView {
     n = Math.max(0, Math.min(this.moves.length, n));
     if (n === cur) return;
     this.view = n === this.moves.length ? null : n;
+    if (n !== cur + 1) this.fx.trade = null;
     this.fx.clear();   // effects still running belong to the position we're leaving
     this.renderBoard();
     this.renderPanel();
@@ -390,15 +396,17 @@ export class GameView {
 
   // ---------- highlights ----------
   // Replay the game's moves (the only thing taken from Lichess) and run our own tactic detection on each,
-  // for both sides and every tactic type, whether or not the effect showed during the game.
+  // for both sides and every tactic type, whether or not the effect showed during the game. Each keeps all of its
+  // move's events, so it looks and sounds as it did live (only Never play f3 stays out: once per bingo card).
   collectHighlights() {
-    const chess = this.newPosition(), out = [];
+    const chess = this.newPosition(), out = [], fens = [];
     for (const uci of this.moves) {
       const before = chess.fen();
       const m = this.applyUci(chess, uci);
       if (!m) break;
-      const events = analyzeMove(before, chess.fen(), m.from + m.to + (m.promotion || ''), Chess).filter((e) => TACTICS.has(e.type));
-      if (events.length) out.push({ fen: chess.fen(), uci, events });
+      const events = analyzeMove(before, chess.fen(), m.from + m.to + (m.promotion || ''), Chess, { earlier: fens.slice(-3) }).filter((e) => e.type !== 'fThree');
+      fens.push(before);
+      if (events.some((e) => TACTICS.has(e.type))) out.push({ fen: chess.fen(), uci, events, mate: events.some((e) => e.type === 'checkmate') });
     }
     return out;
   }
@@ -417,8 +425,9 @@ export class GameView {
     const h = this.highlights[i];
     this.renderBoard();
     this.renderPanel();
+    this.fx.trade = null;   // a queen trade from an earlier highlight
     for (const ev of h.events) this.fx.play(ev);
-    this.hlTimer = setTimeout(() => this.showHighlight(i + 1), HL_STEP);
+    this.hlTimer = setTimeout(() => this.showHighlight(i + 1), h.mate ? HL_MATE : HL_STEP);
   }
 
   // Back to the final position.
@@ -492,7 +501,7 @@ export class GameView {
     const name = p.aiLevel ? `Lichess AI · level ${p.aiLevel}` : p.name || p.id || '…';
     const title = p.title ? `<span class="title">${esc(p.title)}</span> ` : '';
     const rating = p.rating ? `<span class="rating">${p.rating}${p.provisional ? '?' : ''}</span>` : '';
-    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(name)}</span>${rating}${materialHtml(this.shownFen(), color)}</div><div class="clock" data-color="${color}">–</div>`;
+    return `<div class="who"><span class="dot ${color}"></span>${title}<span class="name">${esc(name)}</span>${rating}${materialHtml(this.shownFen(), color)}</div><span class="first-move" data-color="${color}" hidden></span><div class="clock" data-color="${color}">–</div>`;
   }
 
   // The position on the board right now: a highlight, a replayed move, or the live game.
@@ -525,7 +534,24 @@ export class GameView {
     return this.status === 'started' && this.moves.length >= 2 && this.chess.turn() === color[0] && !this.chess.isGameOver();
   }
 
+  // Seconds left for `color` to make its first move before Lichess aborts the game, or null.
+  firstMoveLeft(color) {
+    if (!this.firstMove || this.status !== 'started' || this.moves.length >= 2 || this.chess.turn() !== color[0]) return null;
+    return Math.max(0, Math.ceil((this.firstMove.ms - (performance.now() - this.firstMove.at)) / 1000));
+  }
+
+  renderFirstMove() {
+    for (const el of this.root.querySelectorAll('.first-move')) {
+      const left = this.firstMoveLeft(el.dataset.color);
+      el.hidden = left === null;
+      const txt = left === null ? '' : `Move in 0:${String(left).padStart(2, '0')}`;
+      if (el.textContent !== txt) el.textContent = txt;
+      el.classList.toggle('low', left !== null && left <= 10);
+    }
+  }
+
   renderClocks() {
+    this.renderFirstMove();
     if (!this.full?.clock && !this.clock) return;
     // Low clock by speed: 5s bullet / UltraBullet, 10s blitz, 30s rapid, 1 minute classical.
     const low = lowClockMs(this.full?.speed);
@@ -567,9 +593,11 @@ export class GameView {
       status = [END_TEXT[this.status] || this.status, who].filter(Boolean).join(' · ');
       if (my && this.winner) status = (this.winner === my ? 'You won · ' : 'You lost · ') + (END_TEXT[this.status] || this.status);
     }
-    const variantName = this.full?.variant?.key && this.full.variant.key !== 'standard' ? `${esc(this.full.variant.name)} · ` : '';
-    const info = this.demo ? `Test game · ${esc(this.demo)} · not on Lichess` : this.full ? `${variantName}${esc(this.full.speed || '')} ${this.full.clock ? `${this.full.clock.initial / 60000}+${this.full.clock.increment / 1000}` : ''} ${this.full.rated ? '· rated' : '· casual'}` : '';
-    this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div><div class="info">${info}</div>${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}${this.reconnecting && !this.elsewhere ? '<div class="info">Reconnecting to Lichess…</div>' : ''}${this.elsewhere ? '<div class="info">Lichess only lets one tab follow a game, so this one paused. <button data-act="here" class="primary small">Play here</button></div>' : ''}`;
+    // The game mode, always spelled out: Standard · Rapid · 10+5 · Rated.
+    const f = this.full;
+    const mode = !f ? '' : `<div class="mode"><b>${esc(f.variant?.name || 'Standard')}</b>${[f.speed && f.speed[0].toUpperCase() + f.speed.slice(1), f.clock && `${f.clock.initial / 60000}+${f.clock.increment / 1000}`, f.rated ? 'Rated' : 'Casual'].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;
+    const info = this.demo ? `<div class="info">Test game · ${esc(this.demo)} · not on Lichess</div>` : '';
+    this.root.querySelector('.status-line').innerHTML = `<div class="status">${esc(status)}</div>${mode}${info}${this.error ? `<div class="error">${esc(this.error)}</div>` : ''}${this.reconnecting && !this.elsewhere ? '<div class="info">Reconnecting to Lichess…</div>' : ''}${this.elsewhere ? '<div class="info">Lichess only lets one tab follow a game, so this one paused. <button data-act="here" class="primary small">Play here</button></div>' : ''}`;
 
     const btn = (act, label, cls = '') => `<button data-act="${act}" class="${cls}">${label}</button>`;
     const a = [];
@@ -588,6 +616,7 @@ export class GameView {
     }
     if (!started) {
       if (my && this.full?.clock) a.push(btn('rematch', 'Rematch', 'primary'));
+      if (!this.demo && this.full && this.moves.length) a.push(`<a class="button" href="https://lichess.org/${esc(this.id)}${my ? `/${my}` : ''}" target="_blank" rel="noopener">Analyze on Lichess</a>`);
       a.push(btn('home', this.demo ? 'Back to analysis' : 'New game'));
       if (this.hl) a.push(btn('hl-stop', `Highlight ${this.hl.i + 1} of ${this.highlights.length} · Stop`, 'primary'));
       else if (this.highlights.length) a.push(btn('hl-play', `▶ Highlights (${this.highlights.length})`));

@@ -3,8 +3,8 @@
 //   tv:<channel>  /api/tv/{channel}/feed  live; follows the channel to its next game automatically
 //   game:<id>     /api/stream/game/{id}    any game; Lichess delays ongoing games by 3 moves
 import { Chess } from 'chess.js';
-import { analyzeMove, boardFromFen, followsFrom, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
-import { limitPerGame } from '../moments.js';
+import { analyzeMove, boardFromFen, drawStyle, followsFrom, kingSquare, withoutCastling, lowClockMs, positionOver, watchLowLevel, speedOf } from '../events.js';
+import { limitPerGame, zugzwangCandidate } from '../moments.js';
 import { Board } from './board.js';
 import { announce, materialHtml, moveLabel } from './live.js';
 import { HOST, readNdjson } from './lichess.js';
@@ -84,6 +84,7 @@ export class WatchView {
   }
 
   reset() {
+    this.releaseHeld(false);
     this.gameId = this.source.game || null;
     this.fen = null;
     this.lastMove = null;
@@ -101,6 +102,7 @@ export class WatchView {
     this.pending = [];           // bingo announcements held back until a guessed time out is confirmed
     this.clocksOn = false;       // both players have made their first move (bothMoved)
     this.fens = [];              // the last few positions before this.fen, oldest first (for sacrifices)
+    this.gameFens = [];          // every position seen this game, to tell a repetition from an agreed draw
     this.seen = {};              // moments shown this game, for repeat cooldowns (moments.js COOLDOWN)
     this.zugShown = false;       // zugzwang shown this game (once is plenty)
     if (this.fx) this.fx.lowTime = 0;
@@ -134,6 +136,7 @@ export class WatchView {
     clearInterval(this.watchdog);
     clearTimeout(this.retryTimer);
     clearTimeout(this.upsetTimer);
+    this.held = null;
     this.gameId = null;   // pending engine answers (zugzwang, upset) check this
     if (this.onClick) this.root.removeEventListener('click', this.onClick);
     if (this.fx) { this.fx.lowTime = 0; this.fx.getBoard = () => ({ x: -9999, y: -9999, size: 1 }); }
@@ -199,7 +202,7 @@ export class WatchView {
       // what has already fired in it, so once-a-game effects (time scramble, frozen pawns, pigs, endgames) and the
       // doubled-rooks cooldown don't start over.
       const same = !!d.id && d.id === this.gameId;
-      const keep = same && { seen: this.seen, zugShown: this.zugShown, hillShown: this.hillShown, incSeen: this.incSeen, fens: this.fens, clocksOn: this.clocksOn };
+      const keep = same && { seen: this.seen, zugShown: this.zugShown, hillShown: this.hillShown, incSeen: this.incSeen, fens: this.fens, gameFens: this.gameFens, clocksOn: this.clocksOn };
       if (!same) this.pending?.forEach((msg) => announce(msg));   // a guessed time out nobody contradicted
       this.reset();
       if (keep) Object.assign(this, keep);
@@ -246,10 +249,12 @@ export class WatchView {
 
   setPosition(fen, lm, effects) {
     if (!fen) return;
+    this.releaseHeld();
     const turnKnown = fen.includes(' ');
     if (!turnKnown) fen += ' w';  // TV sometimes sends placement only (no castling field: see castleSides)
     const prev = this.fen;
     this.fen = fen;
+    if (fen !== this.gameFens[this.gameFens.length - 1]) this.gameFens.push(fen);
     this.lastMove = lm || null;
     this.over = positionOver(fen, Chess, { turnKnown });   // mate, stalemate or a dead draw: no low-clock pulse from here on
     if (effects && this.fx) {
@@ -261,8 +266,12 @@ export class WatchView {
         this.hillShown = true;
       } else {
         const events = limitPerGame(analyzeMove(prev, fen, lm, Chess, { earlier: this.fens }), this.seen);
-        for (const ev of events) this.fx.play(ev);
-        this.announceMove(prev, fen, lm, events);
+        // Frozen pawns while the engine looks for zugzwang: wait for its answer, so only ZUGZWANG! shows if it's both.
+        const frozen = turnKnown && this.canCheckZugzwang(fen) ? events.find((ev) => ev.type === 'frozen') : null;
+        const now = events.filter((ev) => ev !== frozen);
+        for (const ev of now) this.fx.play(ev);
+        const msg = this.announceMove(prev, fen, lm, now);
+        if (frozen) this.held = { ev: frozen, msg: { ...msg, events: [frozen], late: true } };
         if (turnKnown) this.checkZugzwang(fen);
       }
     }
@@ -271,20 +280,33 @@ export class WatchView {
     this.render();
   }
 
+  canCheckZugzwang(fen) {
+    return !!this.source.tv && !this.zugShown && this.variant !== 'kingOfTheHill' && !this.over && zugzwangCandidate(boardFromFen(fen));
+  }
+  // It wasn't zugzwang (or the next move came first): show the frozen pawns that were waiting.
+  releaseHeld(play = true) {
+    const h = this.held;
+    this.held = null;
+    if (!h) return;
+    if (play) this.fx?.play(h.ev);
+    announce(h.msg);
+  }
+
   // Lichess TV only: ask the engine whether the side to move is in zugzwang; show it if the position is still up.
   checkZugzwang(fen) {
-    if (!this.source.tv || this.zugShown || this.variant === 'kingOfTheHill' || this.over) return;
+    if (!this.canCheckZugzwang(fen)) return;
     const id = this.gameId;
     zugzwangCheck(fen).then((zug) => {
       if (!zug || this.zugShown || this.fen !== fen || this.gameId !== id || this.status !== 'started' || !this.fx) return;
       this.zugShown = true;
+      this.held = null;
       const turn = fen.split(' ')[1];
       let squares = [];
       try { squares = [...new Set(new Chess(withoutCastling(fen)).moves({ verbose: true }).map((m) => m.to))]; } catch { /* no squares then */ }
       this.fx.play({ type: 'zugzwang', color: turn, square: kingSquare(fen, turn), squares, sub: `${turn === 'w' ? 'WHITE' : 'BLACK'} MUST MOVE` });
       const who = this.players[turn === 'w' ? 'white' : 'black']?.name;
       announce({ events: [{ type: 'zugzwang' }], where: who ? `${who} must move` : 'Must move', speed: this.speed, gameId: id });
-    }).catch(() => {});
+    }).catch(() => {}).then(() => { if (this.fen === fen && this.gameId === id) this.releaseHeld(); });
   }
 
   // After a time out: if the flagged side was clearly winning on the board, follow up with an UPSET.
@@ -322,7 +344,9 @@ export class WatchView {
     const full = Number(prev.split(' ')[5]);
     const label = full ? moveLabel((full - 1) * 2 + (color === 'w' ? 1 : 2), san) : san;
     const name = this.players[color === 'w' ? 'white' : 'black']?.name;
-    announce({ events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId, fen, players: this.playerNames() });
+    const msg = { events, where: label + (name ? ` · ${name}` : ''), speed: this.speed, gameId: this.gameId, fen, players: this.playerNames() };
+    announce(msg);
+    return msg;
   }
 
   // guess: a time out the page called itself (guessTimeout); its bingo mark waits until it's confirmed.
@@ -365,7 +389,7 @@ export class WatchView {
       return;
     }
     const text = { resign: 'RESIGNED', outoftime: 'TIME OUT', timeout: 'TIME OUT', draw: 'DRAW', aborted: 'ABORTED' }[status] || 'GAME OVER';
-    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', winner: w, text, ...(status === 'resign' && { sub }), ...(this.fen && { kings: [kingSquare(this.fen, 'w'), kingSquare(this.fen, 'b')] }) });
+    this.fx.play({ type: status === 'draw' ? 'draw' : 'gameover', ...(status === 'draw' && { style: drawStyle(this.gameFens, Chess) }), winner: w, text, ...(status === 'resign' && { sub }), ...(this.fen && { kings: [kingSquare(this.fen, 'w'), kingSquare(this.fen, 'b')] }) });
     if (status === 'draw') announce({ events: [{ type: 'draw' }], where: 'Drawn', speed: this.speed, gameId: this.gameId });
   }
 

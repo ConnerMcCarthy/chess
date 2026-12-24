@@ -48,6 +48,24 @@ export function doubledRooks(before, after, from, to) {
   return { type: 'doubledRooks', color: colorOf(rook), squares: [now.other, to], line: now.line, lead };
 }
 
+// Alekhine's gun: both rooks stacked on a file with the queen behind them, nothing in between. Fires on the move that
+// completes it. squares: queen, rear rook, front rook.
+export function alekhineGun(before, after, color) {
+  const find = (board) => {
+    const q = color === 'w' ? 'Q' : 'q', r = color === 'w' ? 'R' : 'r', dir = color === 'w' ? 1 : -1;
+    for (const s of Object.keys(board)) {
+      if (board[s] !== q) continue;
+      const rear = firstPiece(board, s, 0, dir);
+      const front = rear && board[rear] === r ? firstPiece(board, rear, 0, dir) : null;
+      if (front && board[front] === r) return [s, rear, front];
+    }
+    return null;
+  };
+  const now = find(after), was = find(before);
+  if (!now || (was && was[0][0] === now[0][0])) return null;   // already stacked on this file
+  return { type: 'alekhineGun', color, squares: now, target: firstPiece(after, now[2], 0, color === 'w' ? 1 : -1) };
+}
+
 // ---------- frozen pawns ----------
 // Can this pawn do anything useful? A capture, or a push to a square where it isn't simply lost (attacked and
 // not defended). Blocked pawns, and pawns that would hang if pushed, are frozen. (En passant and pins ignored.)
@@ -170,6 +188,7 @@ export function tripledPawns(before, after) {
 //   insufficient: neither side can mate (bare kings, or a king and one knight or bishop against a bare king)
 //   rook: only rooks and pawns, each side has a rook
 //   queen: only queens and pawns, each side has a queen
+//   knight: only knights and pawns, each side has a knight
 //   bishopKnight: one side has just a bishop, the other just a knight (and pawns)
 // { kind, squares } (the pieces that define it), or null.
 export function endgameKind(board) {
@@ -184,6 +203,7 @@ export function endgameKind(board) {
   const only = (t) => w.length && b.length && [...w + b].every((x) => x === t);
   if (only('r')) return { kind: 'rook', squares: all };
   if (only('q')) return { kind: 'queen', squares: all };
+  if (only('n')) return { kind: 'knight', squares: all };
   if ((w === 'b' && b === 'n') || (w === 'n' && b === 'b')) return { kind: 'bishopKnight', squares: all };
   return null;
 }
@@ -229,7 +249,7 @@ export function scoreLabel(score, info) {
 // ~3,900 UltraBullet and ~3,000 Bullet games: 6 own moves blocks 71% of same-side repeats in UltraBullet and 52% in
 // Bullet, and never stops the first one in a game. Pigs on the seventh skip the cooldown (and restart it), once a game.
 // Call once for every move, even with no events. seen: a per-game object the caller keeps and resets for a new game.
-export const COOLDOWN = { doubledRooks: 6 };
+export const COOLDOWN = { doubledRooks: 6, alekhineGun: 6 };
 // Once a game: a frozen pawn structure can loosen and lock again, but it's the same story. Same for tripled pawns
 // and each kind of endgame (a rook endgame announced once, even if the rooks come off and go back on).
 export const ONCE = new Set(['frozen', 'tripled', 'endgame']);

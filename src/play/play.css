@@ -177,6 +177,12 @@ button.small { font-size: 13px; padding: 4px 10px; font-weight: 400; }
 .clock.low.running { background: var(--danger); color: #fff; }
 .status-line .status { font-weight: 600; font-size: 18px; }
 .status-line .info { color: var(--muted); font-size: 13px; text-transform: capitalize; }
+.mode { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.mode b, .mode span { padding: 3px 10px; border-radius: 99px; background: #1f2838; color: #dfe7f3; font-size: 14px; font-weight: 600; }
+.mode b { background: #2b5fb8; color: #fff; }
+.first-move { margin-left: auto; align-self: center; white-space: nowrap; padding: 0.25em 0.6em; border-radius: 1cqw; background: #2b5fb8; color: #fff; font: 700 max(12px, 2.2cqw)/1.2 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.first-move[hidden] { display: none; }
+.first-move.low { background: var(--danger); }
 .status-line .error { margin-top: 6px; font-size: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .actions .note { color: var(--muted); font-size: 14px; }

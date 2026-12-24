@@ -216,6 +216,7 @@ let analysis = null;
 let seekAbort = null;
 let seekInfo = null;   // { time (min), increment, rated, variant } while looking for a game
 let seekError = '';
+let seekDoneAt = 0;    // when a search last ended by itself: Lichess closes it once it pairs you
 const challenges = new Map();   // id -> challenge (incoming and outgoing)
 let notice = '';
 let noticeHtml = false;   // notice contains our own trusted links
@@ -286,7 +287,7 @@ function route() {
   if (/^#\/analysis\b/.test(h)) {
     game?.close(); game = null; watch?.close(); watch = null; stopSeek();
     if (!analysis) { analysis = new AnalysisView(app, { fx, api }); analysis.open(); }
-    if (pendingReplay) { analysis.loadGame(pendingReplay.nodes, pendingReplay.target, pendingReplay.replay); pendingReplay = null; }   // from #/replays
+    if (pendingReplay) { analysis.loadGame(pendingReplay.nodes, pendingReplay.target, pendingReplay.replay, pendingReplay.from); pendingReplay = null; }   // from #/replays
     return;
   }
   analysis?.close(); analysis = null;
@@ -635,11 +636,11 @@ addEventListener('message', (e) => {
   recorder.record(lastLiveSpeed, { all: [key, ...need.map((id) => `near${id[0].toUpperCase()}${id.slice(1)}`)] });
 });
 addEventListener('chess-live', (e) => {
-  const { events, where, speed, gameId, demo } = e.detail;
+  const { events, where, speed, gameId, demo, late } = e.detail;   // late: part of a move already counted
   if (!demo && speed) lastLiveSpeed = speed;
   bingoFrame?.contentWindow?.postMessage({ type: 'bingo', events, where, live: true }, location.origin);
   if (demo) return;
-  const isMove = !events.every((ev) => NOT_MOVES.has(ev.type));
+  const isMove = !late && !events.every((ev) => NOT_MOVES.has(ev.type));
   if (isMove && gameId && gameId !== countedGame) { countedGame = gameId; recorder.record(speed, { games: 1 }); }
   recorder.record(speed, { ids: squaresFor(events), all: tacticKeys(events), moves: isMove ? 1 : 0 });
 });
@@ -681,10 +682,15 @@ async function watchEvents() {
     try {
       await api.stream('/api/stream/event', (ev) => {
         if (ev.type === 'gameStart') {
-          stopSeek();
           const id = ev.game?.gameId || ev.game?.id;
+          // Were we looking for this game? (Lichess also sends gameStart for games already going when the page loads.)
+          // A search can close just before this message arrives.
+          const found = !!seekAbort || Date.now() - seekDoneAt < 10000 || !!challenges.get(id)?.outgoing;
+          seekDoneAt = 0;
+          stopSeek();
           for (const [cid, c] of challenges) if (c.id === id || c.outgoing) challenges.delete(cid);
           if (!id || game?.id === id) return;
+          if (found) fx.onSound('start');
           analysis?.lockEngine('Engine is off: a Lichess game just started.');
           if (ev.game?.compat?.board === false) {
             // e.g. a lobby blitz game started on lichess.org: the API won't let us play it here.
@@ -723,6 +729,7 @@ async function seek(time, increment, rated, variant) {
   seekChanged();
   try {
     await api.stream('/api/board/seek', () => {}, { method: 'POST', form: { time, increment, rated, variant }, signal: ctl.signal });
+    if (seekAbort === ctl) seekDoneAt = Date.now();
   } catch (e) {
     if (e.name !== 'AbortError') notice = seekError = `Seek failed: ${e.message}`;
   }

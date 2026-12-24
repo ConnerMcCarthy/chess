@@ -6,11 +6,6 @@
 
 import { renderFx, smoothBuffer, IN_USE, SMOOTHING } from './fx-sounds.js';
 
-// THE ROOOOK voice clip (a recording that isn't ours to publish): the private site only, at 20% with Roomy smoothing,
-// and only when the bingo card allows it (cardOnce).
-// The public build has neither this entry nor the file.
-if (!__PUBLIC__) IN_USE.f3 = { name: 'Never play f3 (voice)', for: 'f2-f3 or f7-f6, when on the bingo card (once per card)', file: '/assets/voice/never-play-f3-1.mp3', level: 0.2 };
-if (!__PUBLIC__) IN_USE.rook = { name: 'THE ROOOOK (voice)', for: 'Rook sac (with THE ROOOOK! banner)', file: '/assets/voice/the-rook.mp3', level: 0.1, smooth: 'roomy' };
 import { SYNTH, renderImpact } from './impact.js';
 
 const KEY = 'chess-sound';
@@ -131,12 +126,12 @@ function cardOnce(tag, squares) {
 // Which effect plays which sound.
 // (Also: the shatter on time out, the swish for en passant, Fire roar for a queen sac, the pig grunt for pigs on
 // the 7th, the sword for a check and the trumpets for a promotion (the echo for an underpromotion): see withMoveSounds.)
-const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder', checkmate: 'checkmate' };
+const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder', checkmate: 'checkmate', trappedQueen: 'trappedQueen', alekhineGun: 'gun', draw: 'draw', pin: 'pin' };
 
 // Wrap an Effects instance so each move's events (move, capture, castle, ...) produce one sound.
 // A move's events arrive synchronously, so collect them and decide in a microtask.
 export function withMoveSounds(fx) {
-  fx.onSound = (kind) => { if (kind === 'shatter') playFx('shatter'); };
+  fx.onSound = (kind) => { if (['shatter', 'start', 'resign'].includes(kind)) playFx(kind); };
   const play = fx.play.bind(fx);
   let pending = null, checkPending = null;
   fx.play = (ev) => {
@@ -153,6 +148,7 @@ export function withMoveSounds(fx) {
     }
     if (ev.type === 'sacrifice' && ev.piece === 'q') playFx('queenSac');
     else if (ev.type === 'sacrifice' && (ev.exchange || ev.piece === 'r') && !__PUBLIC__ && cardOnce('rook', ['exchangeSac'])) playFx('rook');   // with THE ROOOOK! banner
+    else if (ev.type === 'sacrifice') playFx(ev.piece === 'n' ? 'knightSac' : 'sacrifice');
     if (ev.type === 'promotion') playFx(ev.piece && ev.piece !== 'q' ? 'underpromotion' : 'promotion');
     if (['move', 'capture', 'castle'].includes(ev.type)) {
       if (!pending) {

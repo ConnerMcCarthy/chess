@@ -36,35 +36,23 @@
 <header class="topbar"><a class="brand" href="/#"><span>♞</span> Chess</a><nav><a href="/#">Play</a><a href="/#/analysis">Analysis</a><a href="/#/stream">Stream setup</a><a href="/#/live">Stream control</a><a href="/overlay/setup/">Overlay</a><a href="/hill/">Hill Lab</a><a href="/#/replays">Replays</a><a href="/sounds/" class="on">Sounds</a><a href="/rarity/">Rarity</a></nav></header>
 <main>
   <h1>Sound test</h1>
-  <p class="lead">Every sound here but the pig grunt is made in the browser, from the same code the site uses.</p>
+  <p class="lead">Almost every sound here is made in the browser, from the same code the site uses.</p>
   <label class="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
   <label class="vol">Smoothing <select id="smooth"></select></label>
-  <p class="lead" style="font-size:14px">Smoothing: “As on the site” plays each sound with its own style. Pick another to try one style on every Play button in In use and Ideas.</p>
+  <p class="lead" style="font-size:14px">Smoothing: “As on the site” plays each sound with its own style. Pick another to try one style on every Play button.</p>
 
   <h2>In use</h2>
   <p class="lead">What plays on the site and the stream now.</p>
   <div id="inuse"></div>
 
-  <h2>THE ROOOOK (voice clip)</h2>
-  <p class="lead">Your clip, trimmed and levelled, at six volumes. The smoothing menu applies too. Only on this site, never on chesseffects.app.</p>
-  <div id="rook"></div>
+  <h2>Pin</h2>
+  <p class="lead">Round two: pins, nails and clamps instead of bows. Pins happen in most games, so these are short.</p>
+  <div id="pin"></div>
+  <h2>Game found</h2>
+  <p class="lead">Plays when your search finds an opponent.</p>
+  <div id="start"></div>
 
-  <h2>Never play f3 (voice clip)</h2>
-  <p class="lead">Your three takes, trimmed and levelled to match each other. Each button plays it at that volume; the smoothing menu applies too. Only on this site.</p>
-  <div id="f3"></div>
-
-  <h2>Promotion</h2>
-  <p class="lead">Celebration for a pawn that promotes. C1–C4: your pick (C, two trumpets) cut to two notes, “do DO”, stepping up. The first seven are below for comparison.</p>
-  <div id="promotion"></div>
-
-  <h2>Checkmate</h2>
-  <p class="lead">The game’s last sound: new sounds in the same spirit as the ones in use. Tell Claude which one by letter.</p>
-  <div id="checkmate"></div>
-
-  <h2>Underpromotion</h2>
-  <p class="lead">Twists on the promotion’s “do DO”, for a pawn that becomes a knight, rook or bishop. Tell Claude which one.</p>
-  <div id="underpromotion"></div>
-  <footer>Pig grunt: “Pig grunt” by erdie, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener" style="color:#9fb3d1">CC BY 3.0</a>, via Wikimedia Commons (trimmed and levelled). The rest are made in the browser.<br>The percentages are the share of Bullet games with the moment at least once (2,979 Lichess games); “est.” is a guess until the stream counts settle.</footer>
+  <footer>Pig grunt: “Pig grunt” by erdie, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener" style="color:#9fb3d1">CC BY 3.0</a>, via Wikimedia Commons (trimmed and levelled). Horses and padlock: Wikimedia Commons, credited on each.</footer>
 </main>
 <script type="module">/*BUNDLE*/</script>
 </body>

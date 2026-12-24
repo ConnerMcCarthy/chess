@@ -50,6 +50,9 @@ if (!PUBLIC) {
   mkdirSync('dist/rarity', { recursive: true });
   copyFileSync('src/site/rarity.html', 'dist/rarity/index.html');
   if (existsSync('server/data/rarity.json')) copyFileSync('server/data/rarity.json', 'dist/rarity/data.json');
+  // Replay page: the games the finder picked (npm run replays finds more, and updates this file too).
+  mkdirSync('dist/replays', { recursive: true });
+  if (existsSync('server/data/replays-list.json')) copyFileSync('server/data/replays-list.json', 'dist/replays/data.json');
 }
 
 // ----- tactic bingo (one file): the OBS overlay on the private site, the sidebar card on both -----

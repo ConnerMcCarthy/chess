@@ -52,6 +52,7 @@ function pieceImage(color, type) {
 // Banner text rendered once (with its blur) to an offscreen canvas, then just scaled each frame.
 const bannerCache = new Map();
 function bannerSprite(text, color, px) {
+  px = Math.max(1, px);   // a banner still up when its board goes away: too small to see, but not an empty canvas
   const key = text + color + px;
   let c = bannerCache.get(key);
   if (c) return c;
@@ -63,12 +64,24 @@ function bannerSprite(text, color, px) {
   c.width = Math.ceil(g.measureText(text).width + pad * 2);
   c.height = Math.ceil(px * 1.4 + pad * 2);
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const mid = [c.width / 2, c.height / 2];
   g.shadowColor = color; g.shadowBlur = px * 0.45;
-  g.fillStyle = color; g.fillText(text, c.width / 2, c.height / 2);
-  g.shadowBlur = 0; g.globalAlpha = 0.85; g.fillStyle = '#ffffff'; g.fillText(text, c.width / 2, c.height / 2);
+  g.fillStyle = color; g.fillText(text, ...mid);
+  // A dark edge and shadow under the letters, so pale text still reads on light squares.
+  g.shadowColor = 'rgba(8, 11, 20, 0.9)'; g.shadowBlur = px * 0.22;
+  g.lineJoin = 'round'; g.lineWidth = Math.max(2, px * 0.13); g.strokeStyle = 'rgba(8, 11, 20, 0.88)';
+  g.strokeText(text, ...mid);
+  g.shadowBlur = 0;
+  g.fillStyle = color; g.fillText(text, ...mid);
+  g.globalAlpha = 0.55; g.fillStyle = '#ffffff'; g.fillText(text, ...mid);
   bannerCache.set(key, c);
   return c;
 }
+
+// Banners from the same move stack (newest on top, at most three). Some say the same thing twice: showing the key
+// hides the ones listed.
+const STACK_MS = 200, STACK_MAX = 3;
+const HIDES = { 'QUEEN TRADE!': ['FORK!'], 'QUEEN SAC!!': ['QUEEN DOWN'], "ALEKHINE'S GUN!": ['ROOKS DOUBLED!'], 'ZUGZWANG!': ['FROZEN PAWNS!'] };
 
 const PIECE_WEIGHT = { p: 1, n: 1.6, b: 1.6, r: 2.2, q: 3.2, k: 3.5 };
 
@@ -117,7 +130,7 @@ export class Effects {
 
   // Stop every running effect (e.g. when the board jumps to another position). Timed follow-ups still queued
   // with setTimeout are short and harmless.
-  clear() { this.items = []; this.shake = 0; this.bannerToken = null; }
+  clear() { this.items = []; this.shake = 0; this.batch = null; }
 
   frame(dt, t) {
     const ctx = this.ctx;
@@ -230,11 +243,18 @@ export class Effects {
   // overY: where it sits (0..1 of the board's height) when drawn over the board; 0.5 = middle.
   // sub: a smaller line above the main text (e.g. "WHITE WINS" over "RESIGNED").
   banner(text, color, life = 2.6, { overY = 0.5, sub = null } = {}) {
-    // Only one banner at a time: a new one replaces whatever is showing.
+    // Banners from one move share the space, stacked; a later move's banner replaces them all.
+    const now = performance.now();
+    if (!this.batch || now - this.batch.at > STACK_MS) this.batch = { at: now, list: [], life: 0 };
+    const batch = this.batch, entry = { text, sub };
+    if (batch.list.some((b) => HIDES[b.text]?.includes(text))) return;
+    batch.list = batch.list.filter((b) => b.text !== text && !HIDES[text]?.includes(b.text));
+    batch.list.push(entry);
+    if (batch.list.length > STACK_MAX) batch.list.shift();   // events come least important first
+    batch.life = Math.max(batch.life, life);                 // they leave together
     let age = 0;
-    const token = (this.bannerToken = {});
     this.add({
-      update: (dt) => { age += dt; return age < life && this.bannerToken === token; },
+      update: (dt) => { age += dt; life = batch.life; return age < life && this.batch === batch && batch.list.includes(entry); },
       draw: (ctx) => {
         const { x, y, size } = this.getBoard();
         // Where is there room? 9:16 layouts have space below the board, 16:9 layouts beside it.
@@ -250,7 +270,16 @@ export class Effects {
         const inK = Math.min(1, age / 0.25), outK = Math.min(1, (life - age) / 0.5);
         const img = bannerSprite(text, color, Math.round(size * 0.11));
         const fit = Math.min(1, (room * 0.92) / (img.width - size * 0.11 * 2));  // sprite has padding
-        const scale = (0.7 + 0.3 * (1 - Math.pow(1 - inK, 3))) * fit;
+        // Stacked: each banner gets a row, newest on top, all a bit smaller.
+        const n = batch.list.length, k = n === 1 ? 1 : n === 2 ? 0.85 : 0.72;
+        if (n > 1) {
+          const rowH = (b) => size * (b.sub ? 0.2 : 0.14) * k;
+          const rows = [...batch.list].reverse();
+          let top = cy - rows.reduce((h, b) => h + rowH(b), 0) / 2;
+          for (const b of rows) { if (b === entry) break; top += rowH(b); }
+          cy = top + rowH(entry) / 2 + (sub ? size * 0.03 * k : 0);
+        }
+        const scale = (0.7 + 0.3 * (1 - Math.pow(1 - inK, 3))) * Math.min(fit, k);
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = Math.min(inK, outK);
         ctx.translate(cx, cy); ctx.scale(scale, scale);
@@ -1306,12 +1335,83 @@ export class Effects {
     });
   }
 
+  // A balance over the board with a king in each pan: it rocks, then settles dead level.
+  scales({ life = 3.4 } = {}) {
+    let age = 0, settled = false;
+    this.add({
+      update: (dt) => {
+        age += dt;
+        if (!settled && age > 1.7) {
+          settled = true;
+          const { x, y, size } = this.getBoard();
+          this.ring(x + size / 2, y + size * 0.3, { color: '#ffffff', maxR: size * 0.3, life: 0.8, width: 5 });
+        }
+        return age < life;
+      },
+      draw: (ctx) => {
+        const { x, y, size } = this.getBoard();
+        const tilt = 0.32 * Math.exp(-age * 1.9) * Math.cos(age * 6);
+        const arm = size * 0.27, cx = x + size / 2, cy = y + size * 0.3, chain = size * 0.13, pan = size * 0.1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, age / 0.3, (life - age) / 0.5);
+        ctx.fillStyle = 'rgba(8, 12, 20, 0.55)'; ctx.fillRect(x, y, size, size);
+        ctx.strokeStyle = '#ffd36b'; ctx.fillStyle = '#ffd36b'; ctx.lineCap = 'round'; ctx.lineWidth = size * 0.012;
+        const line = (...p) => { ctx.beginPath(); p.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke(); };
+        line([cx, cy], [cx, cy + size * 0.36]); line([cx - size * 0.1, cy + size * 0.36], [cx + size * 0.1, cy + size * 0.36]);
+        const dx = Math.cos(tilt) * arm, dy = Math.sin(tilt) * arm;
+        line([cx - dx, cy - dy], [cx + dx, cy + dy]);
+        ctx.beginPath(); ctx.arc(cx, cy, size * 0.02, 0, Math.PI * 2); ctx.fill();
+        [[-1, 'w'], [1, 'b']].forEach(([side, color]) => {
+          const px = cx + side * dx, py = cy + side * dy, by = py + chain;
+          ctx.lineWidth = size * 0.005;
+          line([px, py], [px - pan, by]); line([px, py], [px + pan, by]);
+          ctx.beginPath(); ctx.ellipse(px, by, pan * 1.1, pan * 0.28, 0, 0, Math.PI); ctx.fill();
+          const img = pieceImage(color, 'k');
+          if (img) ctx.drawImage(img, px - pan * 0.75, by - pan * 1.45, pan * 1.5, pan * 1.5);
+        });
+      },
+    });
+  }
+
+  // Both colours sweep in from the sides, meet exactly in the middle and stop: half each.
+  halves({ life = 3.2 } = {}) {
+    let age = 0, met = false;
+    const MEET = 0.45;
+    this.add({
+      update: (dt) => {
+        age += dt;
+        if (!met && age >= MEET) {
+          met = true;
+          const { x, y, size } = this.getBoard();
+          this.shake = Math.max(this.shake, 0.3);
+          for (let i = 0; i < 6; i++) this.burst(x + size / 2, y + size * (i + 0.5) / 6, { count: 16, speed: 300, colors: [PALETTE.w.main, PALETTE.b.main, '#ffffff'], gravity: 60, life: 1, size: 4 });
+        }
+        return age < life;
+      },
+      draw: (ctx) => {
+        const { x, y, size } = this.getBoard();
+        const k = 1 - Math.pow(1 - Math.min(1, age / MEET), 2), w = (size / 2) * k, fade = Math.min(1, (life - age) / 0.6);
+        ctx.globalCompositeOperation = 'source-over';
+        for (const [x0, x1, pal] of [[x, x + w, PALETTE.w], [x + size, x + size - w, PALETTE.b]]) {
+          const g = ctx.createLinearGradient(x0, 0, x1, 0);
+          g.addColorStop(0, `${pal.glow}${0.15 * fade})`); g.addColorStop(1, `${pal.glow}${0.6 * fade})`);
+          ctx.fillStyle = g; ctx.fillRect(Math.min(x0, x1), y, w, size);
+        }
+        if (met) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.9 * fade * Math.max(0.35, 1 - (age - MEET) * 2)})`;
+          ctx.fillRect(x + size / 2 - size * 0.004, y, size * 0.008, size);
+        }
+      },
+    });
+  }
+
   // ---------- chess events ----------
 
   play(ev) {
     const pal = PALETTE[ev.color] || PALETTE.w;
     switch (ev.type) {
       case 'move': {
+        if (this.trade && --this.trade.left < 0) this.trade = null;
         this.trail(ev.from, ev.to, pal.glow, 0.45, 0.1);
         const c = this.center(ev.to);
         this.ring(c.x, c.y, { color: pal.main, maxR: c.s * 0.6, life: 0.4, width: 3 });
@@ -1338,7 +1438,11 @@ export class Effects {
         this.squareFlash(ev.square, pal.glow, 0.5);
         this.burst(c.x, c.y, { count: Math.min(70, Math.round(24 * w)), speed: 220 + 60 * w, colors: [victimPal.main, victimPal.alt, '#ffffff'], size: 3 + w, gravity: 500 });
         this.ring(c.x, c.y, { color: victimPal.main, maxR: c.s * (0.7 + w * 0.25), width: 4 + w * 1.5 });
-        if (w >= 3) { this.shake = Math.max(this.shake, 0.4); this.banner('QUEEN DOWN', victimPal.main, 1.6); }
+        if (w >= 3) { 
+          this.shake = Math.max(this.shake, 0.4);
+          // The queens coming off after QUEEN TRADE! (FORCED) isn't news.
+          if (!this.trade?.squares.includes(ev.square)) this.banner('QUEEN DOWN', victimPal.main, 1.6);
+        }
         break;
       }
       case 'castle': {
@@ -1613,25 +1717,10 @@ export class Effects {
         break;
       }
       case 'draw': {
-        // Honours even: a beam of light joins the two kings, each lit in its own colour, and meets in the middle.
-        const pale = '#8fd4ff';
-        if (ev.kings?.[0] && ev.kings?.[1]) {
-          const [wk, bk] = ev.kings;
-          this.laser(wk, bk, { color: '#e8f4ff', life: 2, width: 0.05 });
-          [[wk, PALETTE.w], [bk, PALETTE.b]].forEach(([sq, pal], i) => {
-            const c = this.center(sq);
-            this.squareFlash(sq, pal.glow, 1.4);
-            this.ring(c.x, c.y, { color: pal.main, maxR: c.s * 1.3, life: 1, width: 6, delay: i * 0.12 });
-          });
-          const a = this.center(wk), b = this.center(bk);
-          setTimeout(() => {
-            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-            this.ring(mx, my, { color: '#ffffff', maxR: a.s * 1.6, life: 0.9, width: 5 });
-            this.burst(mx, my, { count: 60, speed: 220, colors: [PALETTE.w.main, PALETTE.b.main, '#ffffff'], gravity: 120, life: 1.4, size: 4 });
-          }, 350);
-        }
-        this.edgeGlow('rgba(120, 200, 255, ', 2.4, 0.8);
-        this.banner('DRAW', pale, 3, { sub: '½ – ½' });
+        // Halves when the players agreed, scales for every other draw (events.js drawStyle).
+        if (ev.style === 'halves') { this.halves(); this.banner('DRAW', '#ffffff', 3.2, { sub: '½ – ½' }); break; }
+        this.scales();
+        this.banner('DRAW', '#8fd4ff', 3.4, { sub: '½ – ½', overY: 0.88 });
         break;
       }
       case 'fThree':
@@ -1642,6 +1731,7 @@ export class Effects {
       case 'queenTrade': {
         // The queens lock onto each other (and the king is in check): they're coming off.
         const col = '#ff7ad9', q = this.center(ev.queen), m = this.center(ev.square);
+        this.trade = { squares: [ev.square, ev.queen], left: 3 };   // the next few moves: no QUEEN DOWN there
         this.laser(ev.square, ev.queen, { color: col, life: 1.8, width: 0.09 });
         this.laser(ev.square, ev.king, { color: '#ff4a5a', life: 1.4, width: 0.05, delay: 0.15 });
         for (const c of [m, q]) this.ring(c.x, c.y, { color: col, maxR: c.s * 1.2, life: 0.9, width: 6, delay: 0.2 });
@@ -1718,7 +1808,7 @@ export class Effects {
         // A new phase: the pieces that define it light up, and the banner names it.
         const look = {
           rook: ['ROOK ENDGAME', '#ffb35c'], queen: ['QUEEN ENDGAME', '#ff7ad9'],
-          bishopKnight: ['BISHOP VS KNIGHT', '#7dd3ff'], insufficient: ['INSUFFICIENT MATERIAL', '#8fd4ff'],
+          knight: ['KNIGHT ENDGAME', '#8ff0b5'], bishopKnight: ['BISHOP VS KNIGHT', '#7dd3ff'], insufficient: ['INSUFFICIENT MATERIAL', '#8fd4ff'],
         }[ev.kind] || ['ENDGAME', '#ffffff'];
         (ev.squares || []).forEach((sq, i) => {
           const c = this.center(sq);
@@ -1760,6 +1850,7 @@ export class Effects {
         // The beaten side's white flag falls; the banner lands with it.
         const win = PALETTE[ev.winner] || { main: '#8fd4ff', glow: 'rgba(120, 200, 255, ' };
         const land = () => {
+          this.onSound?.('resign');
           if (ev.square) {
             const k = this.center(ev.square);
             const side = 'abcd'.includes(ev.square[0]) ? 1 : -1;
@@ -1788,6 +1879,30 @@ export class Effects {
         }
         this.edgeGlow(pal.glow, 1, 0.5);
         this.banner(ev.line === 'file' ? 'ROOKS DOUBLED!' : 'PIGS ON THE 7TH!', pal.main, 2);
+        break;
+      }
+      case 'alekhineGun': {
+        // Queen, rook, rook: each loads in turn from the back, then the whole stack fires down the file.
+        const gold = '#ffd36b', hot = '#ff7a3c', front = ev.squares[2];
+        const end = ev.target || front[0] + (ev.color === 'w' ? '8' : '1');
+        ev.squares.forEach((sq, i) => {
+          const c = this.center(sq);
+          this.ring(c.x, c.y, { color: gold, maxR: c.s * 0.8, life: 0.5, width: 6, delay: i * 0.25 });
+        });
+        this.laser(ev.squares[0], front, { color: gold, life: 1.9, width: 0.12 });
+        setTimeout(() => {
+          const m = this.center(front), t = this.center(end);
+          const up = Math.sign(t.y - m.y) || (this.getOrientation() === 'black' ? 1 : -1) * (ev.color === 'w' ? 1 : -1);
+          this.burst(m.x, m.y + up * m.s * 0.5, { count: 60, speed: 620, angle: up * Math.PI / 2, spread: 0.6, colors: [gold, hot, '#ffffff'], gravity: 0, life: 0.6, size: 5 });
+          if (end !== front) {
+            this.laser(front, end, { color: hot, life: 1.3, width: 0.2 });
+            this.burst(t.x, t.y, { count: 70, speed: 380, colors: [gold, hot, '#ffffff'], gravity: 300, life: 1.1, size: 5 });
+            this.ring(t.x, t.y, { color: hot, maxR: t.s * 1.5, life: 0.7, width: 9 });
+          }
+          this.shake = Math.max(this.shake, 0.6);
+          this.edgeGlow('rgba(255, 122, 60, ', 1.2, 0.9);
+        }, 850);   // when the cannon goes off (fx-sounds.js GUN_FUSE)
+        this.banner("ALEKHINE'S GUN!", gold, 3);
         break;
       }
       case 'frozen': {
