@@ -8,13 +8,7 @@ horses/neigh-2.mp3 (knight sacrifice)
   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   https://commons.wikimedia.org/wiki/File:Mares-Prefer-the-Voices-of-Highly-Fertile-Stallions-pone.0118468.s001.oga
 
-arrows/ (all CC0, from Freesound)
-  wood.mp3            JoeDinesSound          https://freesound.org/s/534956/
-  impact.mp3          Twisted_Euphoria       https://freesound.org/s/205938/
-  quiver.mp3          dleigh                 https://freesound.org/s/321129/
-  target.mp3          cyoung510              https://freesound.org/s/521242/
-  release-hit.mp3     calvarychurchatlanta   https://freesound.org/s/179996/
-  string.mp3          matthewHoldenSound     https://freesound.org/s/542517/
-  thwang.mp3          matthewHoldenSound     https://freesound.org/s/542559/
-  string-wood.mp3     542559 and 534956 above, joined
-  longbow-quiver.mp3  saturdaysoundguy       https://freesound.org/s/394179/ joined with 321129 above
+arrows/longbow-wood.mp3 (pin; three recordings joined, all CC0, from Freesound)
+  Longbow release   saturdaysoundguy     https://freesound.org/s/394179/
+  Arrow in target   dleigh               https://freesound.org/s/321129/
+  Arrow into wood   JoeDinesSound        https://freesound.org/s/534956/

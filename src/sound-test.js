@@ -1,6 +1,5 @@
 // The /sounds/ test page: the effect sounds in use on the site, then ideas (fx-sounds.js).
 import { renderFx, smoothBuffer, IN_USE, GAME_START, SMOOTHING } from './play/fx-sounds.js';
-import { PIN } from './play/sound-ideas.js';
 
 let ctx;
 const files = {};
@@ -28,7 +27,7 @@ function list(el, items) {
   }
 }
 list(document.getElementById('inuse'), Object.values(IN_USE));
-for (const [id, items] of Object.entries({ pin: PIN, start: GAME_START })) list(document.getElementById(id), items);
+for (const [id, items] of Object.entries({ start: GAME_START })) list(document.getElementById(id), items);
 
 const sel = document.getElementById('smooth');
 sel.innerHTML = '<option value="">As on the site (each sound its own)</option>' + Object.entries(SMOOTHING).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');

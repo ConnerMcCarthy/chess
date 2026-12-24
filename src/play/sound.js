@@ -126,7 +126,7 @@ function cardOnce(tag, squares) {
 // Which effect plays which sound.
 // (Also: the shatter on time out, the swish for en passant, Fire roar for a queen sac, the pig grunt for pigs on
 // the 7th, the sword for a check and the trumpets for a promotion (the echo for an underpromotion): see withMoveSounds.)
-const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder', checkmate: 'checkmate', trappedQueen: 'trappedQueen', alekhineGun: 'gun', draw: 'draw', pin: 'pin' };
+const FX_SOUND = { frozen: 'ice', stalemate: 'ice', doublecheck: 'laser', zugzwang: 'chains', octopus: 'bubbles', upset: 'thunder', checkmate: 'checkmate', trappedQueen: 'trappedQueen', alekhineGun: 'gun', draw: 'draw', pin: 'pin', fork: 'fork' };
 
 // Wrap an Effects instance so each move's events (move, capture, castle, ...) produce one sound.
 // A move's events arrive synchronously, so collect them and decide in a microtask.

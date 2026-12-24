@@ -299,11 +299,12 @@ IN_USE.resign = { name: 'Two notes down', for: 'Resignation (as the flag lands)'
 } };
 IN_USE.draw = { name: 'Two equal bells', for: 'Draw', dur: 2, level: 0.55, fn: (k) => { k.metal(660, 1.1, 0.5, 0, [1, 2, 2.76]); k.metal(660, 1.3, 0.5, 0.35, [1, 2, 2.76]); } };
 
-// Pin (the user's pick for now; the other options are still in sound-ideas.js). Pins happen in most games, so it is
-// short and as quiet as the check sword.
+// Fork: a ratchet that clicks shut. Forks happen in most games, so it is short and as quiet as the check sword.
 const tick = (k, at, f = 2200, gain = 0.6) => { k.noise(0.02, 0.004, gain, at, [['bandpass', f, 3]]); k.metal(f * 0.7, 0.06, gain * 0.4, at, [1, 1.8]); };
 const handcuff = (k) => { for (let i = 0; i < 7; i++) tick(k, i * 0.035, 2500 + i * 90, 0.35 + i * 0.03); tick(k, 0.3, 1500, 1.1); k.metal(1250, 0.2, 0.3, 0.3, [1, 1.6, 2.4]); };
-IN_USE.pin = { name: 'Handcuff', for: 'Pin', dur: 0.7, level: 0.45, fn: handcuff };
+IN_USE.fork = { name: 'Handcuff', for: 'Fork', dur: 0.7, level: 0.45, fn: handcuff };
+// Pin: a longbow shot, then an arrow hitting wood and quivering. Sources: src/assets/sounds/CREDITS.txt.
+IN_USE.pin = { name: 'Longbow, then arrow in wood', for: 'Pin', file: '/assets/sounds/arrows/longbow-wood.mp3', level: 0.45, credit: 'saturdaysoundguy, dleigh and JoeDinesSound, CC0, via Freesound' };
 
 // A real horse, CC BY 4.0 (source: src/assets/sounds/CREDITS.txt, linked from the site's Sound menu).
 IN_USE.knightSac = { name: 'Stallion neigh', for: 'Knight sacrifices', file: '/assets/sounds/horses/neigh-2.mp3', level: 0.34, credit: 'Lemasson et al., PLOS ONE 2015, CC BY 4.0, via Wikimedia Commons, trimmed' };
