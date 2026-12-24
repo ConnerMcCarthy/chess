@@ -217,8 +217,8 @@ export const IN_USE = {
     k.noise(1.0, 0, 0.45, 0.28, [['bandpass', 900, 0.8, 300, 0.9]], 0.1);
     for (let i = 0; i < 30; i++) k.noise(0.01, 0.003, k.R(0.2, 0.55), k.R(0.05, 1.7), [['highpass', 2500]]);
   } },
-  // Many times a game, so short and quieter than the rare ones (level 0.45).
-  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', smooth: 'roomy', dur: 0.9, level: 0.45, fn: sword(0.55) },
+  // Many times a game, so short and quieter than the rare ones (level 0.34).
+  check: { name: 'Sword', for: 'Check (not with double check, which has its own)', smooth: 'roomy', dur: 0.9, level: 0.34, fn: sword(0.55) },
   // A recording (a file, not synthesized): “Pig grunt” by erdie, CC BY 3.0, Wikimedia Commons. Played at level 0.55.
   pig: { name: 'Pig grunt', for: 'Pigs on the 7th', smooth: 'velvet', file: '/assets/sounds/pig-grunt.mp3', level: 0.41, credit: '“Pig grunt” by erdie, CC BY 3.0, via Wikimedia Commons' },
 };
@@ -239,7 +239,7 @@ const duo = (top, low, o = {}) => (k) => { fanfare(k, top, { gain: 0.42, ...o })
 
 // Two trumpets, up a fourth. Added here, not in IN_USE above, because it needs
 // fanfare() and the notes, defined after IN_USE.
-IN_USE.promotion = { name: 'Two trumpets (do DO)', for: 'Promotion (any piece)', dur: 1.6, level: 0.5, fn: duo([N.G4, N.C5], [N.E4, N.G4]) };
+IN_USE.promotion = { name: 'Two trumpets (do DO)', for: 'Promotion (to a queen)', dur: 1.6, level: 0.375, fn: duo([N.G4, N.C5], [N.E4, N.G4]) };
 
 // Checkmate.
 function powerDown(k) {   // a tone winding down like a machine switching off
@@ -299,7 +299,7 @@ IN_USE.resign = { name: 'Two notes down', for: 'Resignation (as the flag lands)'
 } };
 IN_USE.draw = { name: 'Two equal bells', for: 'Draw', dur: 2, level: 0.55, fn: (k) => { k.metal(660, 1.1, 0.5, 0, [1, 2, 2.76]); k.metal(660, 1.3, 0.5, 0.35, [1, 2, 2.76]); } };
 
-// Fork: a ratchet that clicks shut. Forks happen in most games, so it is short and as quiet as the check sword.
+// Fork: a ratchet that clicks shut. Forks happen in most games, so it is short and quiet.
 const tick = (k, at, f = 2200, gain = 0.6) => { k.noise(0.02, 0.004, gain, at, [['bandpass', f, 3]]); k.metal(f * 0.7, 0.06, gain * 0.4, at, [1, 1.8]); };
 const handcuff = (k) => { for (let i = 0; i < 7; i++) tick(k, i * 0.035, 2500 + i * 90, 0.35 + i * 0.03); tick(k, 0.3, 1500, 1.1); k.metal(1250, 0.2, 0.3, 0.3, [1, 1.6, 2.4]); };
 IN_USE.fork = { name: 'Handcuff', for: 'Fork', dur: 0.7, level: 0.45, fn: handcuff };
