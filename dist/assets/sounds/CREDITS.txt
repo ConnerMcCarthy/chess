@@ -1,4 +1,4 @@
-Recordings used on this site, all from Wikimedia Commons, trimmed and levelled here.
+Recordings used on this site, from Wikimedia Commons and Freesound, trimmed and levelled here.
 
 pig-grunt.mp3
   "Pig grunt" by erdie, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
@@ -8,5 +8,13 @@ horses/neigh-2.mp3 (knight sacrifice)
   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   https://commons.wikimedia.org/wiki/File:Mares-Prefer-the-Voices-of-Highly-Fertile-Stallions-pone.0118468.s001.oga
 
-padlock.mp3
-  342675_spacejoe_lock-2-close-lock-1.wav by SpaceJoe, CC0
+arrows/ (all CC0, from Freesound)
+  wood.mp3            JoeDinesSound          https://freesound.org/s/534956/
+  impact.mp3          Twisted_Euphoria       https://freesound.org/s/205938/
+  quiver.mp3          dleigh                 https://freesound.org/s/321129/
+  target.mp3          cyoung510              https://freesound.org/s/521242/
+  release-hit.mp3     calvarychurchatlanta   https://freesound.org/s/179996/
+  string.mp3          matthewHoldenSound     https://freesound.org/s/542517/
+  thwang.mp3          matthewHoldenSound     https://freesound.org/s/542559/
+  string-wood.mp3     542559 and 534956 above, joined
+  longbow-quiver.mp3  saturdaysoundguy       https://freesound.org/s/394179/ joined with 321129 above
